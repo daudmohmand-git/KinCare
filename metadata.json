@@ -1,0 +1,6 @@
+{
+  "name": "KinCare — Family Care & Medications",
+  "description": "Secure family caregiver hub for tracking Mom's medications, prescription bottle scanning, refill alerts, medical history, vitals, and appointment reminders.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,8 @@
+name = "kincare"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"
+
+# Set GEMINI_API_KEY as an encrypted secret in Cloudflare Pages:
+# Dashboard -> Workers & Pages -> kincare -> Settings -> Variables and Secrets
+# or via CLI: npx wrangler pages secret put GEMINI_API_KEY --project-name kincare

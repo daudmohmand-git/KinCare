@@ -1,0 +1,306 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII display profile for a signed-in family member.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document storing the user's verified email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Per-user index of Care Circles this user belongs to.",
+      "type": "object",
+      "properties": {
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin", "caregiver", "viewer"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["circleId", "circleName", "patientName", "role", "joinedAt"]
+    },
+    "CareCircle": {
+      "title": "CareCircle",
+      "description": "Shared family care profile for Mom including emergency card summary.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "dateOfBirth": { "type": "string", "maxLength": 32 },
+        "bloodType": { "type": "string", "maxLength": 16 },
+        "primaryPhysician": { "type": "string", "maxLength": 140 },
+        "primaryPhysicianPhone": { "type": "string", "maxLength": 40 },
+        "preferredPharmacy": { "type": "string", "maxLength": 140 },
+        "pharmacyPhone": { "type": "string", "maxLength": 40 },
+        "emergencyContactName": { "type": "string", "maxLength": 100 },
+        "emergencyContactPhone": { "type": "string", "maxLength": 40 },
+        "insuranceSummary": { "type": "string", "maxLength": 200 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "patientName", "ownerId", "createdAt", "updatedAt"]
+    },
+    "CircleMember": {
+      "title": "CircleMember",
+      "description": "Membership record controlling RBAC role within a Care Circle.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "caregiver", "viewer"] },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "addedBy", "joinedAt"]
+    },
+    "CircleInvite": {
+      "title": "CircleInvite",
+      "description": "Email-verified invitation to join a family Care Circle.",
+      "type": "object",
+      "properties": {
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "invitedEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["caregiver", "viewer"] },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "acceptedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["circleId", "circleName", "patientName", "invitedEmail", "role", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Medication": {
+      "title": "Medication",
+      "description": "Prescription or supplement record including dosage, prescriber, pill count, refill alert threshold, and purpose.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dosage": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "frequency": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "scheduleTimes": { "type": "array", "maxLength": 8 },
+        "prescriber": { "type": "string", "maxLength": 120 },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "pillCount": { "type": "number" },
+        "refillThreshold": { "type": "number" },
+        "pharmacy": { "type": "string", "maxLength": 120 },
+        "rxNumber": { "type": "string", "maxLength": 60 },
+        "instructions": { "type": "string", "maxLength": 600 },
+        "pillAppearance": { "type": "string", "maxLength": 160 },
+        "pillPhotoAttachmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "paused", "completed"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "dosage", "frequency", "scheduleTimes", "pillCount", "refillThreshold", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MedicalEvent": {
+      "title": "MedicalEvent",
+      "description": "Allergy, surgery, or major health condition in Mom's medical history.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["allergy", "surgery", "condition"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "severityOrStatus": { "type": "string", "enum": ["Severe", "Moderate", "Mild", "Active", "Managed", "Resolved", "Completed"] },
+        "eventDate": { "type": "string", "maxLength": 32 },
+        "providerOrFacility": { "type": "string", "maxLength": 140 },
+        "reactionOrDetails": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "title", "severityOrStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "VitalReading": {
+      "title": "VitalReading",
+      "description": "Logged vital sign reading such as blood pressure, blood sugar, heart rate, SpO2, or weight.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["blood_pressure", "blood_sugar", "heart_rate", "weight", "spo2", "temperature"] },
+        "value": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "recordedDate": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "value", "unit", "recordedDate", "recordedByUid", "recordedByName", "createdAt"]
+    },
+    "CareContact": {
+      "title": "CareContact",
+      "description": "Doctor, specialist, pharmacy, or emergency family contact.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "addressOrClinic": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "isEmergency": { "type": "boolean" },
+        "isDoctor": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "role", "isEmergency", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Doctor appointment with reminder lead time, prep notes, and post-visit notes.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "doctorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "specialty": { "type": "string", "maxLength": 100 },
+        "doctorPhone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 200 },
+        "dateTimeIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "reminderMinutesBefore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "visitNotes": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "doctorName", "dateTimeIso", "reminderMinutesBefore", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CareNote": {
+      "title": "CareNote",
+      "description": "Shared caregiver note visible to all members of Mom's Care Circle, optionally referencing a photo or voice recording.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["general", "handoff", "symptom", "doctor_question"] },
+        "pinned": { "type": "boolean" },
+        "photoAttachmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "audioAttachmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "audioDurationSec": { "type": "number" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["body", "category", "pinned", "authorUid", "authorName", "createdAt", "updatedAt"]
+    },
+    "PrivateCareNote": {
+      "title": "PrivateCareNote",
+      "description": "Private caregiver note strictly readable and writable only by the signed-in author, optionally referencing a photo or voice recording.",
+      "type": "object",
+      "properties": {
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["general", "handoff", "symptom", "doctor_question"] },
+        "pinned": { "type": "boolean" },
+        "photoAttachmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "audioAttachmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "audioDurationSec": { "type": "number" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["circleId", "body", "category", "pinned", "authorUid", "createdAt", "updatedAt"]
+    },
+    "NoteAttachment": {
+      "title": "NoteAttachment",
+      "description": "Immutable compressed photo or voice clip attachment referenced by a caregiver note.",
+      "type": "object",
+      "properties": {
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["photo", "audio"] },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "dataUrl": { "type": "string", "minLength": 20, "maxLength": 400000 },
+        "durationSec": { "type": "number" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["circleId", "kind", "mimeType", "dataUrl", "authorUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Publicly minimal display profile owned strictly by userId."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII (email) readable/writable only by userId."
+    },
+    "/users/{userId}/memberships/{circleId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Per-user list of Care Circles for fast initial loading."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/CircleInvite" },
+      "description": "Pending and historical family invitations."
+    },
+    "/careCircles/{circleId}": {
+      "schema": { "$ref": "#/entities/CareCircle" },
+      "description": "Parent Care Circle document holding Mom's care profile."
+    },
+    "/careCircles/{circleId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/CircleMember" },
+      "description": "Master RBAC membership documents for a Care Circle."
+    },
+    "/careCircles/{circleId}/medications/{medId}": {
+      "schema": { "$ref": "#/entities/Medication" },
+      "description": "Mom's medications and refill thresholds."
+    },
+    "/careCircles/{circleId}/medicalEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/MedicalEvent" },
+      "description": "Allergies, surgeries, and major health conditions."
+    },
+    "/careCircles/{circleId}/vitals/{vitalId}": {
+      "schema": { "$ref": "#/entities/VitalReading" },
+      "description": "Blood pressure, blood sugar, heart rate, SpO2, and weight readings."
+    },
+    "/careCircles/{circleId}/careContacts/{contactId}": {
+      "schema": { "$ref": "#/entities/CareContact" },
+      "description": "Doctors, pharmacies, and emergency contacts."
+    },
+    "/careCircles/{circleId}/appointments/{apptId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Scheduled and past doctor appointments with visit notes."
+    },
+    "/careCircles/{circleId}/careNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/CareNote" },
+      "description": "Shared caregiver notes visible to every Care Circle member."
+    },
+    "/careCircles/{circleId}/noteAttachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/NoteAttachment" },
+      "description": "Photo and voice recording attachments for shared caregiver notes."
+    },
+    "/users/{userId}/privateNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/PrivateCareNote" },
+      "description": "Personal caregiver notes visible only to userId."
+    },
+    "/users/{userId}/privateNoteAttachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/NoteAttachment" },
+      "description": "Photo and voice recording attachments for personal private caregiver notes."
+    }
+  }
+}

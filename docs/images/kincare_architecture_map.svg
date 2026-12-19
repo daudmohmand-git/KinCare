@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif">
+  <defs>
+    <filter id="cardShadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+    </marker>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="720" fill="#f8fafc"/>
+
+  <!-- Subtle Header -->
+  <text x="640" y="76" text-anchor="middle" font-size="38" font-weight="800" fill="#0f172a">
+    How <tspan fill="#0f766e">KinCare</tspan> Works Behind the Scenes
+  </text>
+  <text x="640" y="114" text-anchor="middle" font-size="19" font-weight="500" fill="#64748b">
+    Four free-friendly services working together as one family healthcare app
+  </text>
+
+  <!-- Node 1: You & Family -->
+  <g filter="url(#cardShadow)">
+    <rect x="64" y="340" width="250" height="250" rx="22" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <!-- Phone + Laptop icon -->
+  <g transform="translate(132, 376)">
+    <rect x="28" y="8" width="84" height="58" rx="6" fill="#ccfbf1" stroke="#0f766e" stroke-width="4"/>
+    <rect x="14" y="66" width="112" height="10" rx="4" fill="#0f766e"/>
+    <rect x="0" y="28" width="44" height="72" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="4"/>
+    <rect x="6" y="36" width="32" height="52" rx="3" fill="#e2e8f0"/>
+    <circle cx="22" cy="94" r="2.5" fill="#1e293b"/>
+  </g>
+  <text x="189" y="514" text-anchor="middle" font-size="24" font-weight="700" fill="#0f172a">You &amp; Family</text>
+  <text x="189" y="544" text-anchor="middle" font-size="16" fill="#475569">Opens KinCare on a phone,</text>
+  <text x="189" y="566" text-anchor="middle" font-size="16" fill="#475569">tablet, or computer browser</text>
+
+  <!-- Node 2: GitHub (Top Center) -->
+  <g filter="url(#cardShadow)">
+    <rect x="465" y="156" width="310" height="148" rx="22" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <!-- Safe/Vault icon -->
+  <g transform="translate(495, 192)">
+    <rect x="0" y="0" width="76" height="76" rx="14" fill="#1e293b"/>
+    <rect x="12" y="12" width="52" height="52" rx="8" fill="none" stroke="#94a3b8" stroke-width="3.5"/>
+    <circle cx="38" cy="38" r="14" fill="none" stroke="#f8fafc" stroke-width="4"/>
+    <circle cx="38" cy="38" r="4" fill="#f8fafc"/>
+    <line x1="38" y1="20" x2="38" y2="26" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round"/>
+    <line x1="38" y1="50" x2="38" y2="56" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round"/>
+    <line x1="20" y1="38" x2="26" y2="38" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round"/>
+    <line x1="50" y1="38" x2="56" y2="38" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round"/>
+  </g>
+  <text x="594" y="214" font-size="25" font-weight="700" fill="#0f172a">GitHub</text>
+  <text x="594" y="244" font-size="16" fill="#475569">Safe backup folder for</text>
+  <text x="594" y="266" font-size="16" fill="#475569">your app’s code files</text>
+
+  <!-- Node 3: Cloudflare Pages (Bottom Center) -->
+  <g filter="url(#cardShadow)">
+    <rect x="465" y="388" width="310" height="232" rx="22" fill="#ffffff" stroke="#0f766e" stroke-width="2.5"/>
+  </g>
+  <!-- Storefront / Cloud icon -->
+  <g transform="translate(578, 418)">
+    <path d="M12 36 h60 v38 a6 6 0 0 1 -6 6 h-48 a6 6 0 0 1 -6 -6 z" fill="#ccfbf1" stroke="#0f766e" stroke-width="4"/>
+    <path d="M4 36 l10 -22 h56 l10 22 a10 10 0 0 1 -19 2 a10 10 0 0 1 -19 0 a10 10 0 0 1 -19 0 a10 10 0 0 1 -19 -2 z" fill="#0f766e"/>
+    <rect x="31" y="50" width="22" height="30" rx="3" fill="#0f766e"/>
+  </g>
+  <text x="620" y="534" text-anchor="middle" font-size="25" font-weight="700" fill="#0f766e">Cloudflare Pages</text>
+  <text x="620" y="564" text-anchor="middle" font-size="16" fill="#475569">Delivers the website fast worldwide</text>
+  <text x="620" y="586" text-anchor="middle" font-size="16" fill="#475569">+ runs private AI helper endpoints</text>
+
+  <!-- Node 4: Firebase (Top Right) -->
+  <g filter="url(#cardShadow)">
+    <rect x="910" y="218" width="306" height="178" rx="22" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <g transform="translate(942, 248)">
+    <circle cx="28" cy="28" r="26" fill="#fef3c7" stroke="#d97706" stroke-width="3"/>
+    <path d="M28 12 L40 42 L28 35 L16 42 Z" fill="#d97706"/>
+  </g>
+  <text x="1014" y="274" font-size="25" font-weight="700" fill="#0f172a">Firebase</text>
+  <text x="1014" y="299" font-size="14" font-weight="600" fill="#d97706">(by Google)</text>
+  <text x="942" y="340" font-size="16" fill="#475569">• Google Sign-In login desk</text>
+  <text x="942" y="366" font-size="16" fill="#475569">• Saves Mom’s health records</text>
+
+  <!-- Node 5: Google Gemini AI (Bottom Right) -->
+  <g filter="url(#cardShadow)">
+    <rect x="910" y="446" width="306" height="178" rx="22" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <g transform="translate(942, 476)">
+    <circle cx="28" cy="28" r="26" fill="#dbeafe" stroke="#2563eb" stroke-width="3"/>
+    <path d="M28 10 C28 22 34 28 46 28 C34 28 28 34 28 46 C28 34 22 28 10 28 C22 28 28 22 28 10 Z" fill="#2563eb"/>
+  </g>
+  <text x="1014" y="502" font-size="25" font-weight="700" fill="#0f172a">Gemini AI</text>
+  <text x="1014" y="527" font-size="14" font-weight="600" fill="#2563eb">(by Google)</text>
+  <text x="942" y="568" font-size="16" fill="#475569">• Reads pill bottles &amp; appt cards</text>
+  <text x="942" y="594" font-size="16" fill="#475569">• Transcribes voice notes</text>
+
+  <!-- Arrows -->
+  <!-- Family -> Cloudflare -->
+  <line x1="316" y1="498" x2="454" y2="498" stroke="#0f766e" stroke-width="4" marker-end="url(#arrowTeal)"/>
+  <text x="385" y="484" text-anchor="middle" font-size="14" font-weight="600" fill="#0f766e">Visits site</text>
+
+  <!-- GitHub -> Cloudflare -->
+  <line x1="620" y1="306" x2="620" y2="364" stroke="#334155" stroke-width="4"/>
+  <polygon points="609,362 631,362 620,384" fill="#334155"/>
+  <rect x="515" y="321" width="210" height="30" rx="15" fill="#e2e8f0"/>
+  <text x="620" y="341" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e293b">Auto-publishes updates</text>
+
+  <!-- Cloudflare -> Firebase -->
+  <path d="M 777 466 C 845 466, 835 308, 900 308" fill="none" stroke="#0f766e" stroke-width="4" marker-end="url(#arrowTeal)"/>
+  <text x="842" y="294" text-anchor="middle" font-size="13" font-weight="600" fill="#0f766e">Login &amp; data</text>
+
+  <!-- Cloudflare -> Gemini AI -->
+  <path d="M 777 536 L 900 536" fill="none" stroke="#0f766e" stroke-width="4" marker-end="url(#arrowTeal)"/>
+  <text x="838" y="522" text-anchor="middle" font-size="13" font-weight="600" fill="#0f766e">Secret key</text>
+
+  <!-- Footer Note -->
+  <text x="640" y="676" text-anchor="middle" font-size="15" fill="#64748b">
+    Your secret Gemini API key stays locked inside Cloudflare Pages — family browsers never see it.
+  </text>
+</svg>

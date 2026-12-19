@@ -1,0 +1,704 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function memberPath(circleId, uid) {
+      return /databases/$(database)/documents/careCircles/$(circleId)/members/$(uid);
+    }
+
+    function isCircleMember(circleId) {
+      return isSignedIn() && exists(memberPath(circleId, request.auth.uid));
+    }
+
+    function getMemberRole(circleId) {
+      return get(memberPath(circleId, request.auth.uid)).data.role;
+    }
+
+    function isCircleAdmin(circleId) {
+      return isCircleMember(circleId) && getMemberRole(circleId) == 'admin';
+    }
+
+    function isCircleEditor(circleId) {
+      return isCircleMember(circleId) && getMemberRole(circleId) in ['admin', 'caregiver'];
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserMembership(data, circleId) {
+      return data.keys().hasAll(['circleId', 'circleName', 'patientName', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['circleId', 'circleName', 'patientName', 'role', 'joinedAt'])
+        && data.circleId is string && data.circleId == circleId && isValidId(data.circleId)
+        && data.circleName is string && data.circleName.size() >= 1 && data.circleName.size() <= 100
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 100
+        && data.role is string && data.role in ['admin', 'caregiver', 'viewer']
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidCareCircle(data) {
+      return data.keys().hasAll(['name', 'patientName', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'patientName', 'dateOfBirth', 'bloodType',
+          'primaryPhysician', 'primaryPhysicianPhone',
+          'preferredPharmacy', 'pharmacyPhone',
+          'emergencyContactName', 'emergencyContactPhone',
+          'insuranceSummary', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 100
+        && (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 32))
+        && (!('bloodType' in data) || (data.bloodType is string && data.bloodType.size() <= 16))
+        && (!('primaryPhysician' in data) || (data.primaryPhysician is string && data.primaryPhysician.size() <= 140))
+        && (!('primaryPhysicianPhone' in data) || (data.primaryPhysicianPhone is string && data.primaryPhysicianPhone.size() <= 40))
+        && (!('preferredPharmacy' in data) || (data.preferredPharmacy is string && data.preferredPharmacy.size() <= 140))
+        && (!('pharmacyPhone' in data) || (data.pharmacyPhone is string && data.pharmacyPhone.size() <= 40))
+        && (!('emergencyContactName' in data) || (data.emergencyContactName is string && data.emergencyContactName.size() <= 100))
+        && (!('emergencyContactPhone' in data) || (data.emergencyContactPhone is string && data.emergencyContactPhone.size() <= 40))
+        && (!('insuranceSummary' in data) || (data.insuranceSummary is string && data.insuranceSummary.size() <= 200))
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCircleMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'addedBy', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'addedBy', 'inviteId', 'joinedAt'])
+        && data.uid is string && data.uid == memberId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role is string && data.role in ['admin', 'caregiver', 'viewer']
+        && data.addedBy is string && isValidId(data.addedBy)
+        && (!('inviteId' in data) || isValidId(data.inviteId))
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidCircleInvite(data) {
+      return data.keys().hasAll(['circleId', 'circleName', 'patientName', 'invitedEmail', 'role', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['circleId', 'circleName', 'patientName', 'invitedEmail', 'role', 'status', 'createdBy', 'acceptedBy', 'createdAt', 'updatedAt'])
+        && data.circleId is string && isValidId(data.circleId)
+        && data.circleName is string && data.circleName.size() >= 1 && data.circleName.size() <= 100
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 100
+        && data.invitedEmail is string && data.invitedEmail.size() >= 3 && data.invitedEmail.size() <= 200
+        && data.role is string && data.role in ['caregiver', 'viewer']
+        && data.status is string && data.status in ['pending', 'accepted', 'revoked']
+        && data.createdBy is string && isValidId(data.createdBy)
+        && (!('acceptedBy' in data) || (data.acceptedBy is string && isValidId(data.acceptedBy)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMedication(data) {
+      return data.keys().hasAll(['name', 'dosage', 'frequency', 'scheduleTimes', 'pillCount', 'refillThreshold', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'dosage', 'frequency', 'scheduleTimes', 'prescriber',
+          'purpose', 'pillCount', 'refillThreshold', 'pharmacy', 'rxNumber',
+          'instructions', 'pillAppearance', 'pillPhotoAttachmentId',
+          'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.dosage is string && data.dosage.size() >= 1 && data.dosage.size() <= 80
+        && data.frequency is string && data.frequency.size() >= 1 && data.frequency.size() <= 120
+        && data.scheduleTimes is list && data.scheduleTimes.size() <= 8
+        && (data.scheduleTimes.size() == 0 || data.scheduleTimes[0] is string)
+        && (!('prescriber' in data) || (data.prescriber is string && data.prescriber.size() <= 120))
+        && (!('purpose' in data) || (data.purpose is string && data.purpose.size() <= 200))
+        && data.pillCount is number && data.pillCount >= 0 && data.pillCount <= 5000
+        && data.refillThreshold is number && data.refillThreshold >= 0 && data.refillThreshold <= 500
+        && (!('pharmacy' in data) || (data.pharmacy is string && data.pharmacy.size() <= 120))
+        && (!('rxNumber' in data) || (data.rxNumber is string && data.rxNumber.size() <= 60))
+        && (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 600))
+        && (!('pillAppearance' in data) || (data.pillAppearance is string && data.pillAppearance.size() <= 160))
+        && (!('pillPhotoAttachmentId' in data) || (data.pillPhotoAttachmentId is string && isValidId(data.pillPhotoAttachmentId)))
+        && data.status is string && data.status in ['active', 'paused', 'completed']
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMedicalEvent(data) {
+      return data.keys().hasAll(['category', 'title', 'severityOrStatus', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'category', 'title', 'severityOrStatus', 'eventDate',
+          'providerOrFacility', 'reactionOrDetails', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.category is string && data.category in ['allergy', 'surgery', 'condition']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.severityOrStatus is string && data.severityOrStatus in ['Severe', 'Moderate', 'Mild', 'Active', 'Managed', 'Resolved', 'Completed']
+        && (!('eventDate' in data) || (data.eventDate is string && data.eventDate.size() <= 32))
+        && (!('providerOrFacility' in data) || (data.providerOrFacility is string && data.providerOrFacility.size() <= 140))
+        && (!('reactionOrDetails' in data) || (data.reactionOrDetails is string && data.reactionOrDetails.size() <= 600))
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVitalReading(data) {
+      return data.keys().hasAll(['type', 'value', 'unit', 'recordedDate', 'recordedByUid', 'recordedByName', 'createdAt'])
+        && data.keys().hasOnly(['type', 'value', 'unit', 'recordedDate', 'notes', 'recordedByUid', 'recordedByName', 'createdAt'])
+        && data.type is string && data.type in ['blood_pressure', 'blood_sugar', 'heart_rate', 'weight', 'spo2', 'temperature']
+        && data.value is string && data.value.size() >= 1 && data.value.size() <= 40
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20
+        && data.recordedDate is string && data.recordedDate.size() >= 10 && data.recordedDate.size() <= 32
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && data.recordedByUid is string && isValidId(data.recordedByUid)
+        && data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCareContact(data) {
+      return data.keys().hasAll(['name', 'role', 'isEmergency', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'role', 'phone', 'addressOrClinic', 'notes', 'isEmergency', 'isDoctor', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 80
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('addressOrClinic' in data) || (data.addressOrClinic is string && data.addressOrClinic.size() <= 200))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && data.isEmergency is bool
+        && (!('isDoctor' in data) || data.isDoctor is bool)
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['title', 'doctorName', 'dateTimeIso', 'reminderMinutesBefore', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'doctorName', 'specialty', 'doctorPhone', 'location',
+          'dateTimeIso', 'reminderMinutesBefore', 'notes', 'visitNotes', 'status',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 120
+        && (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 100))
+        && (!('doctorPhone' in data) || (data.doctorPhone is string && data.doctorPhone.size() <= 40))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 200))
+        && data.dateTimeIso is string && data.dateTimeIso.size() >= 10 && data.dateTimeIso.size() <= 40
+        && data.reminderMinutesBefore is number && data.reminderMinutesBefore >= 0 && data.reminderMinutesBefore <= 10080
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 600))
+        && (!('visitNotes' in data) || (data.visitNotes is string && data.visitNotes.size() <= 1500))
+        && data.status is string && data.status in ['scheduled', 'completed', 'cancelled']
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCareNote(data) {
+      return data.keys().hasAll(['body', 'category', 'pinned', 'authorUid', 'authorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'body', 'category', 'pinned',
+          'photoAttachmentId', 'audioAttachmentId', 'audioDurationSec',
+          'authorUid', 'authorName', 'createdAt', 'updatedAt'
+        ])
+        && (!('title' in data) || (data.title is string && data.title.size() <= 140))
+        && data.body is string && data.body.size() <= 2000
+        && (data.body.size() >= 1 || 'photoAttachmentId' in data || 'audioAttachmentId' in data)
+        && data.category is string && data.category in ['general', 'handoff', 'symptom', 'doctor_question']
+        && data.pinned is bool
+        && (!('photoAttachmentId' in data) || (data.photoAttachmentId is string && isValidId(data.photoAttachmentId)))
+        && (!('audioAttachmentId' in data) || (data.audioAttachmentId is string && isValidId(data.audioAttachmentId)))
+        && (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 300))
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateCareNote(data, userId) {
+      return data.keys().hasAll(['circleId', 'body', 'category', 'pinned', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'circleId', 'title', 'body', 'category', 'pinned',
+          'photoAttachmentId', 'audioAttachmentId', 'audioDurationSec',
+          'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && data.circleId is string && isValidId(data.circleId)
+        && (!('title' in data) || (data.title is string && data.title.size() <= 140))
+        && data.body is string && data.body.size() <= 2000
+        && (data.body.size() >= 1 || 'photoAttachmentId' in data || 'audioAttachmentId' in data)
+        && data.category is string && data.category in ['general', 'handoff', 'symptom', 'doctor_question']
+        && data.pinned is bool
+        && (!('photoAttachmentId' in data) || (data.photoAttachmentId is string && isValidId(data.photoAttachmentId)))
+        && (!('audioAttachmentId' in data) || (data.audioAttachmentId is string && isValidId(data.audioAttachmentId)))
+        && (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 300))
+        && data.authorUid is string && data.authorUid == userId && isValidId(data.authorUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNoteAttachment(data, circleId) {
+      return data.keys().hasAll(['circleId', 'kind', 'mimeType', 'dataUrl', 'authorUid', 'createdAt'])
+        && data.keys().hasOnly(['circleId', 'kind', 'mimeType', 'dataUrl', 'durationSec', 'authorUid', 'createdAt'])
+        && data.circleId is string && data.circleId == circleId && isValidId(data.circleId)
+        && data.kind is string && data.kind in ['photo', 'audio']
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 80
+        && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 400000
+        && (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 300))
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.createdAt is timestamp;
+    }
+
+    // Users Collection (PII isolated in private/info)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /private/info {
+        allow get: if isValidId(userId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /memberships/{circleId} {
+        allow get: if isValidId(userId) && isValidId(circleId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(circleId)
+          && isOwner(userId)
+          && isValidUserMembership(incoming(), circleId)
+          && incoming().joinedAt == request.time
+          && existsAfter(memberPath(circleId, userId));
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(circleId)
+          && isOwner(userId)
+          && isValidUserMembership(incoming(), circleId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['circleName', 'patientName'])
+          && incoming().circleId == existing().circleId
+          && incoming().role == existing().role
+          && incoming().joinedAt == existing().joinedAt;
+        allow delete: if isValidId(userId) && isValidId(circleId) && isOwner(userId);
+      }
+
+      match /privateNotes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && isValidPrivateCareNote(incoming(), userId)
+          && isCircleMember(incoming().circleId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && isValidPrivateCareNote(incoming(), userId)
+          && incoming().circleId == existing().circleId
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'body', 'category', 'pinned',
+            'photoAttachmentId', 'audioAttachmentId', 'audioDurationSec',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(noteId) && isOwner(userId);
+      }
+
+      match /privateNoteAttachments/{attachmentId} {
+        allow get: if isValidId(userId) && isValidId(attachmentId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(attachmentId)
+          && isOwner(userId)
+          && isValidNoteAttachment(incoming(), incoming().circleId)
+          && isCircleMember(incoming().circleId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(attachmentId) && isOwner(userId);
+      }
+    }
+
+    // Invites Collection
+    match /invites/{inviteId} {
+      allow get: if isVerifiedUser()
+        && isValidId(inviteId)
+        && (
+          existing().invitedEmail == request.auth.token.email.lower()
+          || isCircleAdmin(existing().circleId)
+        );
+      allow list: if isVerifiedUser()
+        && (
+          resource.data.invitedEmail == request.auth.token.email.lower()
+          || resource.data.createdBy == request.auth.uid
+        );
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidCircleInvite(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isCircleAdmin(incoming().circleId);
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidCircleInvite(incoming())
+        && incoming().circleId == existing().circleId
+        && incoming().circleName == existing().circleName
+        && incoming().patientName == existing().patientName
+        && incoming().invitedEmail == existing().invitedEmail
+        && incoming().role == existing().role
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && (
+          (
+            incoming().status == 'accepted'
+            && existing().invitedEmail == request.auth.token.email.lower()
+            && incoming().acceptedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'updatedAt'])
+            && existsAfter(memberPath(existing().circleId, request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(existing().circleId))
+          )
+          || (
+            incoming().status == 'revoked'
+            && isCircleAdmin(existing().circleId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(inviteId) && isCircleAdmin(existing().circleId);
+    }
+
+    // Care Circles & Subcollections
+    match /careCircles/{circleId} {
+      allow get: if isValidId(circleId) && isCircleMember(circleId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(circleId)
+        && isValidCareCircle(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(memberPath(circleId, request.auth.uid))
+        && getAfter(memberPath(circleId, request.auth.uid)).data.role == 'admin';
+      allow update: if isVerifiedUser()
+        && isValidId(circleId)
+        && isValidCareCircle(incoming())
+        && isCircleAdmin(circleId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'patientName', 'dateOfBirth', 'bloodType',
+          'primaryPhysician', 'primaryPhysicianPhone',
+          'preferredPharmacy', 'pharmacyPhone',
+          'emergencyContactName', 'emergencyContactPhone',
+          'insuranceSummary', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(circleId)
+        && isCircleAdmin(circleId)
+        && existing().ownerId == request.auth.uid;
+
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(circleId) && isValidId(memberId) && (memberId == request.auth.uid || isCircleMember(circleId));
+        allow list: if isValidId(circleId) && isCircleMember(circleId);
+        allow create: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isValidCircleMember(incoming(), memberId)
+          && incoming().joinedAt == request.time
+          && (
+            (
+              incoming().role == 'admin'
+              && incoming().addedBy == request.auth.uid
+              && existsAfter(/databases/$(database)/documents/careCircles/$(circleId))
+              && getAfter(/databases/$(database)/documents/careCircles/$(circleId)).data.ownerId == request.auth.uid
+            )
+            || (
+              incoming().role in ['caregiver', 'viewer']
+              && 'inviteId' in incoming()
+              && isValidId(incoming().inviteId)
+              && exists(/databases/$(database)/documents/invites/$(incoming().inviteId))
+              && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.circleId == circleId
+              && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.status == 'pending'
+              && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.invitedEmail == request.auth.token.email.lower()
+              && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.role == incoming().role
+              && getAfter(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.status == 'accepted'
+              && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(circleId))
+              && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(circleId)).data.role == incoming().role
+            )
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(memberId)
+          && isValidCircleMember(incoming(), memberId)
+          && isCircleAdmin(circleId)
+          && memberId != get(/databases/$(database)/documents/careCircles/$(circleId)).data.ownerId
+          && incoming().uid == existing().uid
+          && incoming().addedBy == existing().addedBy
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName']);
+        allow delete: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(memberId)
+          && memberId != get(/databases/$(database)/documents/careCircles/$(circleId)).data.ownerId
+          && (isCircleAdmin(circleId) || memberId == request.auth.uid);
+      }
+
+      match /medications/{medId} {
+        allow get: if isValidId(circleId) && isValidId(medId) && isCircleMember(circleId);
+        allow list: if isValidId(circleId) && isCircleMember(circleId);
+        allow create: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(medId)
+          && isCircleEditor(circleId)
+          && isValidMedication(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(medId)
+          && isCircleEditor(circleId)
+          && isValidMedication(incoming())
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'dosage', 'frequency', 'scheduleTimes', 'prescriber',
+              'purpose', 'pillCount', 'refillThreshold', 'pharmacy', 'rxNumber',
+              'instructions', 'pillAppearance', 'pillPhotoAttachmentId',
+              'status', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pillCount', 'updatedAt'])
+          );
+        allow delete: if isValidId(circleId) && isValidId(medId) && isCircleEditor(circleId);
+      }
+
+      match /medicalEvents/{eventId} {
+        allow get: if isValidId(circleId) && isValidId(eventId) && isCircleMember(circleId);
+        allow list: if isValidId(circleId) && isCircleMember(circleId);
+        allow create: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(eventId)
+          && isCircleEditor(circleId)
+          && isValidMedicalEvent(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(eventId)
+          && isCircleEditor(circleId)
+          && isValidMedicalEvent(incoming())
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'title', 'severityOrStatus', 'eventDate',
+            'providerOrFacility', 'reactionOrDetails', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(circleId) && isValidId(eventId) && isCircleEditor(circleId);
+      }
+
+      match /vitals/{vitalId} {
+        allow get: if isValidId(circleId) && isValidId(vitalId) && isCircleMember(circleId);
+        allow list: if isValidId(circleId) && isCircleMember(circleId);
+        allow create: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(vitalId)
+          && isCircleEditor(circleId)
+          && isValidVitalReading(incoming())
+          && incoming().recordedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(vitalId)
+          && (isCircleAdmin(circleId) || existing().recordedByUid == request.auth.uid);
+      }
+
+      match /careContacts/{contactId} {
+        allow get: if isValidId(circleId) && isValidId(contactId) && isCircleMember(circleId);
+        allow list: if isValidId(circleId) && isCircleMember(circleId);
+        allow create: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(contactId)
+          && isCircleEditor(circleId)
+          && isValidCareContact(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(contactId)
+          && isCircleEditor(circleId)
+          && isValidCareContact(incoming())
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'role', 'phone', 'addressOrClinic', 'notes', 'isEmergency', 'isDoctor', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(circleId) && isValidId(contactId) && isCircleEditor(circleId);
+      }
+
+      match /appointments/{apptId} {
+        allow get: if isValidId(circleId) && isValidId(apptId) && isCircleMember(circleId);
+        allow list: if isValidId(circleId) && isCircleMember(circleId);
+        allow create: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(apptId)
+          && isCircleEditor(circleId)
+          && isValidAppointment(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(apptId)
+          && isCircleEditor(circleId)
+          && isValidAppointment(incoming())
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isCircleAdmin(circleId)
+            || (
+              existing().status == 'scheduled'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'doctorName', 'specialty', 'doctorPhone', 'location',
+                'dateTimeIso', 'reminderMinutesBefore', 'notes', 'visitNotes', 'status', 'updatedAt'
+              ])
+            )
+            || (
+              existing().status == 'completed'
+              && incoming().status == 'completed'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['visitNotes', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(circleId) && isValidId(apptId) && isCircleEditor(circleId);
+      }
+
+      match /careNotes/{noteId} {
+        allow get: if isValidId(circleId) && isValidId(noteId) && isCircleMember(circleId);
+        allow list: if isValidId(circleId) && isCircleMember(circleId);
+        allow create: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(noteId)
+          && isCircleEditor(circleId)
+          && isValidCareNote(incoming())
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(noteId)
+          && isCircleEditor(circleId)
+          && isValidCareNote(incoming())
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'body', 'category', 'pinned',
+            'photoAttachmentId', 'audioAttachmentId', 'audioDurationSec',
+            'updatedAt'
+          ])
+          && (
+            isCircleAdmin(circleId)
+            || existing().authorUid == request.auth.uid
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(noteId)
+          && (isCircleAdmin(circleId) || (isCircleEditor(circleId) && existing().authorUid == request.auth.uid));
+      }
+
+      match /noteAttachments/{attachmentId} {
+        allow get: if isValidId(circleId) && isValidId(attachmentId) && isCircleMember(circleId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(attachmentId)
+          && isCircleEditor(circleId)
+          && isValidNoteAttachment(incoming(), circleId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(circleId)
+          && isValidId(attachmentId)
+          && (isCircleAdmin(circleId) || (isCircleEditor(circleId) && existing().authorUid == request.auth.uid));
+      }
+    }
+  }
+}

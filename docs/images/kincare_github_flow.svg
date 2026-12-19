@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif">
+  <defs>
+    <filter id="shadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="720" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <text x="640" y="92" text-anchor="middle" font-size="40" font-weight="800" fill="#0f172a">
+    How Your Code Goes Live (3 Simple Stops)
+  </text>
+  <text x="640" y="132" text-anchor="middle" font-size="20" font-weight="500" fill="#64748b">
+    Save once, and every future change updates your website automatically
+  </text>
+
+  <!-- Card 1: AI Studio -->
+  <g filter="url(#shadow)">
+    <rect x="64" y="198" width="320" height="316" rx="24" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <circle cx="112" cy="246" r="24" fill="#0f766e"/>
+  <text x="112" y="254" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">1</text>
+  <!-- Laptop + Sparkle -->
+  <g transform="translate(154, 268)">
+    <rect x="10" y="18" width="108" height="72" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="5"/>
+    <rect x="-4" y="90" width="136" height="12" rx="6" fill="#0f766e"/>
+    <path d="M116 -4 C116 10 122 16 136 16 C122 16 116 22 116 36 C116 22 110 16 96 16 C110 16 116 10 116 -4 Z" fill="#0f766e"/>
+  </g>
+  <text x="224" y="426" text-anchor="middle" font-size="27" font-weight="800" fill="#0f172a">AI Studio</text>
+  <text x="224" y="458" text-anchor="middle" font-size="17" fill="#475569">Where you build, edit,</text>
+  <text x="224" y="482" text-anchor="middle" font-size="17" fill="#475569">and improve KinCare</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="392" y1="356" x2="466" y2="356" stroke="#0f766e" stroke-width="5" marker-end="url(#arrow)"/>
+
+  <!-- Card 2: GitHub -->
+  <g filter="url(#shadow)">
+    <rect x="480" y="198" width="320" height="316" rx="24" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  </g>
+  <circle cx="528" cy="246" r="24" fill="#1e293b"/>
+  <text x="528" y="254" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">2</text>
+  <!-- Locked Folder Icon -->
+  <g transform="translate(570, 266)">
+    <path d="M0 18 a10 10 0 0 1 10 -10 h34 l12 14 h54 a10 10 0 0 1 10 10 v56 a10 10 0 0 1 -10 10 h-100 a10 10 0 0 1 -10 -10 z" fill="#1e293b"/>
+    <rect x="78" y="54" width="46" height="44" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="4"/>
+    <path d="M90 54 v-10 a11 11 0 0 1 22 0 v10" fill="none" stroke="#0f766e" stroke-width="4"/>
+    <circle cx="101" cy="76" r="5" fill="#0f766e"/>
+  </g>
+  <text x="640" y="426" text-anchor="middle" font-size="27" font-weight="800" fill="#0f172a">GitHub</text>
+  <text x="640" y="458" text-anchor="middle" font-size="17" fill="#475569">Your private, safe online</text>
+  <text x="640" y="482" text-anchor="middle" font-size="17" fill="#475569">backup copy (Private Repo)</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="808" y1="356" x2="882" y2="356" stroke="#0f766e" stroke-width="5" marker-end="url(#arrow)"/>
+
+  <!-- Card 3: Cloudflare Pages -->
+  <g filter="url(#shadow)">
+    <rect x="896" y="198" width="320" height="316" rx="24" fill="#ffffff" stroke="#0f766e" stroke-width="2.5"/>
+  </g>
+  <circle cx="944" cy="246" r="24" fill="#d97706"/>
+  <text x="944" y="254" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">3</text>
+  <!-- Cloud + Rocket Icon -->
+  <g transform="translate(976, 268)">
+    <path d="M32 94 h96 a24 24 0 0 0 4 -47 a32 32 0 0 0 -61 -8 a26 26 0 0 0 -39 55 z" fill="#fef3c7" stroke="#d97706" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M80 28 L94 64 L80 56 L66 64 Z" fill="#d97706"/>
+    <rect x="76" y="60" width="8" height="22" rx="3" fill="#b45309"/>
+  </g>
+  <text x="1056" y="426" text-anchor="middle" font-size="27" font-weight="800" fill="#0f766e">Cloudflare Pages</text>
+  <text x="1056" y="458" text-anchor="middle" font-size="17" fill="#475569">Turns your files into a</text>
+  <text x="1056" y="482" text-anchor="middle" font-size="17" fill="#475569">live website automatically</text>
+
+  <!-- Bottom Return/Automation Bar -->
+  <path d="M 224 522 L 224 596 L 1056 596 L 1056 534" fill="none" stroke="#0f766e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="1044,539 1068,539 1056,516" fill="#0f766e"/>
+  <rect x="315" y="572" width="650" height="48" rx="24" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+  <text x="640" y="603" text-anchor="middle" font-size="18" font-weight="700" fill="#134e4a">
+    Push an update to GitHub - your live site refreshes automatically
+  </text>
+
+  <!-- Bottom Tip -->
+  <text x="640" y="672" text-anchor="middle" font-size="15.5" fill="#64748b">
+    No coding terminal needed! You can complete all three steps right inside your web browser.
+  </text>
+</svg>
