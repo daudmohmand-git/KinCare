@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   isSignInWithEmailLink,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   sendSignInLinkToEmail,
+  signInWithEmailAndPassword,
   signInWithEmailLink,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -58,7 +63,7 @@ import {
   type UserMembership,
   type VitalReading,
 } from './types/care';
-import { AuthScreen, CircleOnboarding } from './components/AuthGate';
+import { AuthScreen, CircleOnboarding, VerifyEmailScreen } from './components/AuthGate';
 import { BottleScannerModal } from './components/BottleScannerModal';
 import { TodayDashboardView } from './components/TodayDashboardView';
 import { MedicationsView } from './components/MedicationsView';
@@ -90,16 +95,24 @@ function formatAuthError(err: unknown, fallback: string): string {
       : '';
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'Email link sign-in is not enabled yet. Turn on Email/Password and Email link (passwordless sign-in) in Firebase Console → Authentication → Sign-in method.';
+      return 'This email sign-in method is not enabled yet. Turn on Email/Password and Email link in Firebase Console → Authentication → Sign-in method.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Incorrect email or password. If you previously signed in with an email link, tap "Forgot or set password?" below to create a password.';
+    case 'auth/email-already-in-use':
+      return 'An account already exists with this email. Switch to Sign in, or tap "Forgot or set password?" to set a password.';
+    case 'auth/weak-password':
+      return 'Please choose a password with at least 8 characters.';
     case 'auth/invalid-action-code':
     case 'auth/expired-action-code':
       return 'This sign-in link has expired or was already used. Request a new link below.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized for Firebase sign-in yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.';
     case 'auth/too-many-requests':
-      return 'Too many sign-in attempts. Please wait a minute and try again.';
+      return 'Too many attempts. Please wait a minute and try again.';
     case 'auth/popup-closed-by-user':
       return 'Google Sign-In was cancelled.';
     default:
@@ -110,12 +123,17 @@ function formatAuthError(err: unknown, fallback: string): string {
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [passwordSubmitting, setPasswordSubmitting] = useState(false);
   const [sendingEmailLink, setSendingEmailLink] = useState(false);
   const [emailLinkSentTo, setEmailLinkSentTo] = useState<string | null>(null);
   const [needsEmailForLink, setNeedsEmailForLink] = useState(false);
   const [completingEmailLink, setCompletingEmailLink] = useState(false);
+  const [checkingVerification, setCheckingVerification] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const emailLinkCheckedRef = useRef(false);
 
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
@@ -194,8 +212,9 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
+      setEmailVerified(Boolean(nextUser?.emailVerified));
       setAuthReady(true);
-      if (nextUser) {
+      if (nextUser && nextUser.emailVerified) {
         ensureUserProfile(nextUser);
       } else {
         setMemberships([]);
@@ -274,9 +293,9 @@ export default function App() {
     }
   }, [user?.uid, activeCircleId]);
 
-  // Listen to user's memberships & pending invites
+  // Listen to user's memberships & pending invites once email is verified
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !user || !emailVerified) return;
     const uid = user.uid;
     const userEmail = (user.email || '').toLowerCase();
 
@@ -325,11 +344,11 @@ export default function App() {
       unsubMemberships();
       unsubInvites();
     };
-  }, [authReady, user]);
+  }, [authReady, user, emailVerified]);
 
   // Listen to active Care Circle & all care subcollections after verifying server membership
   useEffect(() => {
-    if (!authReady || !user || !activeCircleId) return;
+    if (!authReady || !user || !emailVerified || !activeCircleId) return;
     const cid = activeCircleId;
     const uid = user.uid;
     let cancelled = false;
@@ -548,9 +567,14 @@ export default function App() {
     dismissInAppAlert,
   } = useAppointmentReminders(appointments, circle?.patientName || 'Mom');
 
+  const clearAuthMessages = () => {
+    setAuthError(null);
+    setAuthNotice(null);
+  };
+
   const handleSignIn = async () => {
     setSigningIn(true);
-    setAuthError(null);
+    clearAuthMessages();
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -559,6 +583,82 @@ export default function App() {
       );
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleEmailPasswordSignIn = async (email: string, password: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setAuthError('Please enter a valid email address.');
+      return;
+    }
+    if (!password) {
+      setAuthError('Please enter your password.');
+      return;
+    }
+    setPasswordSubmitting(true);
+    clearAuthMessages();
+    try {
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'Could not sign in with email and password.'));
+    } finally {
+      setPasswordSubmitting(false);
+    }
+  };
+
+  const handleEmailPasswordSignUp = async (
+    email: string,
+    password: string,
+    displayName: string
+  ) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setAuthError('Please enter a valid email address.');
+      return;
+    }
+    if (password.length < 8) {
+      setAuthError('Please choose a password with at least 8 characters.');
+      return;
+    }
+    setPasswordSubmitting(true);
+    clearAuthMessages();
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+      const cleanName = trimTo(displayName, FIELD_LIMITS.displayName);
+      if (cleanName) {
+        await updateProfile(cred.user, { displayName: cleanName });
+      }
+      await sendEmailVerification(cred.user, {
+        url: `${window.location.origin}${window.location.pathname}`,
+      });
+      setAuthNotice('Verification email sent. Check your inbox to confirm your account.');
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'Could not create your account.'));
+    } finally {
+      setPasswordSubmitting(false);
+    }
+  };
+
+  const handleSendPasswordReset = async (email: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setAuthError('Enter your email address above first, then tap "Forgot or set password?".');
+      return;
+    }
+    setPasswordSubmitting(true);
+    clearAuthMessages();
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail, {
+        url: `${window.location.origin}${window.location.pathname}`,
+      });
+      setAuthNotice(
+        `If an account exists for ${cleanEmail}, we sent a password reset link. Check your inbox (and spam folder).`
+      );
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'Could not send password reset email.'));
+    } finally {
+      setPasswordSubmitting(false);
     }
   };
 
@@ -627,7 +727,94 @@ export default function App() {
     window.history.replaceState({}, document.title, window.location.pathname);
   };
 
+  const handleCompletePastedEmailLink = async (email: string, pastedUrl: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUrl = pastedUrl.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setAuthError('Please enter the email address that received the sign-in link.');
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(cleanUrl);
+    } catch {
+      setAuthError('That does not look like a valid sign-in link. Copy the full link from your email.');
+      return;
+    }
+    const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    const isAllowedScheme =
+      parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLocalHost);
+    const firebaseAuthDomain = auth.app.options.authDomain;
+    const isAllowedHost =
+      parsed.hostname === window.location.hostname ||
+      (Boolean(firebaseAuthDomain) && parsed.hostname === firebaseAuthDomain);
+
+    if (!isAllowedScheme || !isAllowedHost || !isSignInWithEmailLink(auth, cleanUrl)) {
+      setAuthError('Please paste the exact KinCare sign-in link from your email.');
+      return;
+    }
+
+    setCompletingEmailLink(true);
+    clearAuthMessages();
+    try {
+      await signInWithEmailLink(auth, cleanEmail, cleanUrl);
+      try {
+        window.localStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+      } catch {
+        // ignore storage cleanup errors
+      }
+      setEmailLinkSentTo(null);
+    } catch (err) {
+      setAuthError(
+        formatAuthError(err, 'Could not verify this sign-in link. Request a new link.')
+      );
+    } finally {
+      setCompletingEmailLink(false);
+    }
+  };
+
+  const handleCheckEmailVerified = async () => {
+    if (!auth.currentUser) return;
+    setCheckingVerification(true);
+    clearAuthMessages();
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      const refreshedUser = auth.currentUser;
+      if (refreshedUser.emailVerified) {
+        setUser(refreshedUser);
+        setEmailVerified(true);
+        await ensureUserProfile(refreshedUser);
+      } else {
+        setAuthError(
+          'Your email is not verified yet. Open the link from your inbox first, then tap this button again.'
+        );
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'Could not refresh your verification status.'));
+    } finally {
+      setCheckingVerification(false);
+    }
+  };
+
+  const handleResendVerificationEmail = async () => {
+    if (!auth.currentUser) return;
+    setResendingVerification(true);
+    clearAuthMessages();
+    try {
+      await sendEmailVerification(auth.currentUser, {
+        url: `${window.location.origin}${window.location.pathname}`,
+      });
+      setAuthNotice('Sent a new verification email. Check your inbox and spam folder.');
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'Could not resend verification email.'));
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
   const handleSignOut = async () => {
+    clearAuthMessages();
     await signOut(auth);
   };
 
@@ -648,13 +835,38 @@ export default function App() {
           onSignIn={handleSignIn}
           signingIn={signingIn}
           authError={authError}
+          authNotice={authNotice}
+          onClearMessages={clearAuthMessages}
+          onEmailPasswordSignIn={handleEmailPasswordSignIn}
+          onEmailPasswordSignUp={handleEmailPasswordSignUp}
+          onSendPasswordReset={handleSendPasswordReset}
+          passwordSubmitting={passwordSubmitting}
           onSendEmailLink={handleSendEmailLink}
           sendingEmailLink={sendingEmailLink}
           emailLinkSentTo={emailLinkSentTo}
           onResetEmailLink={handleResetEmailLink}
+          onCompletePastedEmailLink={handleCompletePastedEmailLink}
           needsEmailForLink={needsEmailForLink}
           onCompleteEmailLink={handleCompleteEmailLink}
           onCancelEmailLink={handleCancelEmailLinkPrompt}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  if (!emailVerified) {
+    return (
+      <>
+        <VerifyEmailScreen
+          email={user.email || 'your email'}
+          checking={checkingVerification}
+          resending={resendingVerification}
+          error={authError}
+          notice={authNotice}
+          onCheckVerified={handleCheckEmailVerified}
+          onResendVerification={handleResendVerificationEmail}
+          onSignOut={handleSignOut}
         />
         <OfflineIndicator />
       </>
