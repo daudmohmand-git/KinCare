@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -7,6 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  LayoutList,
+  List,
   Lock,
   MapPin,
   NotebookPen,
@@ -131,6 +133,15 @@ export const TodayDashboardView: React.FC<TodayDashboardViewProps> = ({
 }) => {
   const todayYmd = useMemo(() => toLocalYmd(new Date()), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayYmd);
+  const [medScheduleView, setMedScheduleView] = useState<'detail' | 'list'>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      return 'list';
+    }
+    return 'detail';
+  });
+  const [mobileApptIndex, setMobileApptIndex] = useState<number>(0);
+  const [swipeOffsetX, setSwipeOffsetX] = useState<number>(0);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const dayHeading = useMemo(
     () => formatDayHeading(selectedDate, todayYmd),
@@ -171,21 +182,73 @@ export const TodayDashboardView: React.FC<TodayDashboardViewProps> = ({
     return groups;
   }, [activeMeds]);
 
-  // Appointments on selected day + next upcoming fallback
+  // Appointments on selected day (for summary count) + upcoming scheduled appointments
   const dayAppointments = useMemo(() => {
     return appointments
       .filter((a) => a.status !== 'cancelled' && a.dateTimeIso.slice(0, 10) === selectedDate)
       .sort((a, b) => a.dateTimeIso.localeCompare(b.dateTimeIso));
   }, [appointments, selectedDate]);
 
-  const nextUpcomingAppointment = useMemo(() => {
-    const nowIso = new Date().toISOString();
-    return (
-      appointments
-        .filter((a) => a.status === 'scheduled' && a.dateTimeIso >= nowIso)
-        .sort((a, b) => a.dateTimeIso.localeCompare(b.dateTimeIso))[0] || null
-    );
-  }, [appointments]);
+  const upcomingAppointments = useMemo(() => {
+    return appointments
+      .filter((a) => a.status === 'scheduled' && a.dateTimeIso.slice(0, 10) >= todayYmd)
+      .sort((a, b) => a.dateTimeIso.localeCompare(b.dateTimeIso));
+  }, [appointments, todayYmd]);
+
+  const desktopUpcomingAppointments = useMemo(
+    () => upcomingAppointments.slice(0, 3),
+    [upcomingAppointments]
+  );
+
+  const safeMobileApptIndex =
+    upcomingAppointments.length === 0
+      ? 0
+      : Math.min(mobileApptIndex, upcomingAppointments.length - 1);
+  const activeMobileAppointment = upcomingAppointments[safeMobileApptIndex] || null;
+  const activeMobileApptYmd = activeMobileAppointment
+    ? activeMobileAppointment.dateTimeIso.slice(0, 10)
+    : null;
+  const activeMobileApptIsToday = activeMobileApptYmd === todayYmd;
+
+  const handleApptTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    setSwipeOffsetX(0);
+  };
+
+  const handleApptTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!touchStartRef.current || upcomingAppointments.length <= 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dx = touch.clientX - touchStartRef.current.x;
+    const dy = touch.clientY - touchStartRef.current.y;
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
+      setSwipeOffsetX(Math.max(-90, Math.min(90, dx * 0.55)));
+    }
+  };
+
+  const handleApptTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    setSwipeOffsetX(0);
+    if (!start || upcomingAppointments.length <= 1) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 45 || Math.abs(dx) <= Math.abs(dy)) return;
+    // Swipe right -> next appointment; swipe left -> previous appointment
+    if (dx > 0) {
+      setMobileApptIndex((prev) =>
+        Math.min(upcomingAppointments.length - 1, Math.min(prev, upcomingAppointments.length - 1) + 1)
+      );
+    } else {
+      setMobileApptIndex((prev) =>
+        Math.max(0, Math.min(prev, upcomingAppointments.length - 1) - 1)
+      );
+    }
+  };
 
   // Severe allergies for safety awareness
   const severeAllergies = useMemo(
@@ -454,111 +517,246 @@ export const TodayDashboardView: React.FC<TodayDashboardViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Appointments & Daily Medication Schedule */}
         <div className="lg:col-span-7 space-y-6 min-w-0">
-          {/* Appointments for Selected Day */}
+          {/* Appointments: Swipeable single card on phone, upcoming 3 list on desktop */}
           <section className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <Calendar className="w-4 h-4 text-teal-700 shrink-0" />
-                <h2 className="text-base font-semibold text-slate-900">
-                  {dayHeading.relative ? `${dayHeading.relative}'s Appointments` : 'Appointments on This Day'}
+                <h2 className="text-base font-semibold text-slate-900 truncate md:hidden">
+                  {activeMobileAppointment
+                    ? activeMobileApptIsToday
+                      ? "Today's Appointment"
+                      : 'Upcoming Appointment'
+                    : "Today's Appointment"}
+                </h2>
+                <h2 className="text-base font-semibold text-slate-900 hidden md:block">
+                  Upcoming Appointments
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateTab('appointments')}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 whitespace-nowrap transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 whitespace-nowrap shrink-0 transition-colors"
               >
-                <span>All Visits</span>
+                <span>All Appts.</span>
                 <ArrowRight className="w-3.5 h-3.5 text-indigo-700" />
               </button>
             </div>
 
-            {dayAppointments.length === 0 ? (
-              <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-4 space-y-2">
+            {upcomingAppointments.length === 0 ? (
+              <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-4">
                 <p className="text-sm text-slate-700 font-medium">
-                  No appointments scheduled for {dayHeading.relative?.toLowerCase() || dayHeading.title}.
+                  No upcoming appointments scheduled.
                 </p>
-                {nextUpcomingAppointment && (
-                  <p className="text-xs text-slate-600">
-                    Next upcoming:{' '}
-                    <strong className="font-semibold text-slate-900">
-                      {nextUpcomingAppointment.title}
-                    </strong>{' '}
-                    with {nextUpcomingAppointment.doctorName} on{' '}
-                    <span className="font-mono">
-                      {formatFullApptDate(nextUpcomingAppointment.dateTimeIso)}
-                    </span>
-                    .
-                  </p>
-                )}
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
-                {dayAppointments.map((appt) => (
-                  <div key={appt.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="inline-flex items-center gap-1 font-mono tabular-nums text-sm font-bold text-teal-800">
+              <>
+                {/* Phone: Swipeable Appointment Card (swipe right = next, swipe left = previous) */}
+                <div className="md:hidden space-y-3 overflow-hidden">
+                  {activeMobileAppointment && (
+                    <div
+                      onTouchStart={handleApptTouchStart}
+                      onTouchMove={handleApptTouchMove}
+                      onTouchEnd={handleApptTouchEnd}
+                      style={{
+                        transform: swipeOffsetX ? `translateX(${swipeOffsetX}px)` : undefined,
+                      }}
+                      className={`rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2 touch-pan-y select-none ${
+                        swipeOffsetX === 0 ? 'transition-transform duration-200' : ''
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-xs font-bold text-teal-800">
                           <Clock className="w-3.5 h-3.5 shrink-0" />
-                          {formatApptTime(appt.dateTimeIso)}
+                          {activeMobileApptIsToday
+                            ? `Today · ${formatApptTime(activeMobileAppointment.dateTimeIso)}`
+                            : formatFullApptDate(activeMobileAppointment.dateTimeIso)}
                         </span>
-                        <h3 className="text-sm font-semibold text-slate-900">{appt.title}</h3>
+                        <span className="text-xs font-medium text-slate-500 capitalize">
+                          {activeMobileAppointment.status}
+                        </span>
                       </div>
-                      <span className="text-xs font-medium text-slate-500 capitalize">
-                        {appt.status}
-                      </span>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                      <span>
-                        {appt.doctorName}
-                        {appt.specialty ? ` (${appt.specialty})` : ''}
-                      </span>
-                      {appt.doctorPhone && (
-                        <a
-                          href={`tel:${appt.doctorPhone.replace(/[^+\d]/g, '')}`}
-                          className="inline-flex items-center gap-1 font-mono text-teal-700 hover:text-teal-900"
-                        >
-                          <Phone className="w-3 h-3" />
-                          {appt.doctorPhone}
-                        </a>
-                      )}
-                      {appt.location && (
-                        <span className="inline-flex items-center gap-1 text-slate-500">
-                          <MapPin className="w-3 h-3" />
-                          {appt.location}
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        {activeMobileAppointment.title}
+                      </h3>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                        <span>
+                          {activeMobileAppointment.doctorName}
+                          {activeMobileAppointment.specialty
+                            ? ` (${activeMobileAppointment.specialty})`
+                            : ''}
                         </span>
+                        {activeMobileAppointment.doctorPhone && (
+                          <a
+                            href={`tel:${activeMobileAppointment.doctorPhone.replace(/[^+\d]/g, '')}`}
+                            className="inline-flex items-center gap-1 font-mono text-teal-700 hover:text-teal-900"
+                          >
+                            <Phone className="w-3 h-3" />
+                            {activeMobileAppointment.doctorPhone}
+                          </a>
+                        )}
+                        {activeMobileAppointment.location && (
+                          <span className="inline-flex items-center gap-1 text-slate-500">
+                            <MapPin className="w-3 h-3" />
+                            {activeMobileAppointment.location}
+                          </span>
+                        )}
+                      </div>
+
+                      {activeMobileAppointment.notes && (
+                        <p className="text-xs text-slate-600 bg-white border border-slate-200/70 rounded-lg px-3 py-2">
+                          Prep: {activeMobileAppointment.notes}
+                        </p>
                       )}
                     </div>
+                  )}
 
-                    {appt.notes && (
-                      <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
-                        Prep: {appt.notes}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
+                  {upcomingAppointments.length > 1 && (
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMobileApptIndex((prev) => Math.max(0, prev - 1))
+                        }
+                        disabled={safeMobileApptIndex === 0}
+                        aria-label="Previous appointment"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 min-h-[36px]"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>Prev</span>
+                      </button>
+
+                      <span className="tabular-nums text-[11px] font-medium text-slate-500 text-center">
+                        {safeMobileApptIndex + 1} of {upcomingAppointments.length}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMobileApptIndex((prev) =>
+                            Math.min(upcomingAppointments.length - 1, prev + 1)
+                          )
+                        }
+                        disabled={safeMobileApptIndex >= upcomingAppointments.length - 1}
+                        aria-label="Next appointment"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 min-h-[36px]"
+                      >
+                        <span>Next</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Desktop: Next 3 Upcoming Appointments List */}
+                <div className="hidden md:block divide-y divide-slate-100">
+                  {desktopUpcomingAppointments.map((appt) => {
+                    const isToday = appt.dateTimeIso.slice(0, 10) === todayYmd;
+                    return (
+                      <div key={appt.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="inline-flex items-center gap-1 font-mono tabular-nums text-xs font-bold text-teal-800 shrink-0">
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              {isToday
+                                ? `Today · ${formatApptTime(appt.dateTimeIso)}`
+                                : formatFullApptDate(appt.dateTimeIso)}
+                            </span>
+                            <h3 className="text-sm font-semibold text-slate-900 truncate">
+                              {appt.title}
+                            </h3>
+                          </div>
+                          <span className="text-xs font-medium text-slate-500 capitalize shrink-0">
+                            {appt.status}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                          <span>
+                            {appt.doctorName}
+                            {appt.specialty ? ` (${appt.specialty})` : ''}
+                          </span>
+                          {appt.doctorPhone && (
+                            <a
+                              href={`tel:${appt.doctorPhone.replace(/[^+\d]/g, '')}`}
+                              className="inline-flex items-center gap-1 font-mono text-teal-700 hover:text-teal-900"
+                            >
+                              <Phone className="w-3 h-3" />
+                              {appt.doctorPhone}
+                            </a>
+                          )}
+                          {appt.location && (
+                            <span className="inline-flex items-center gap-1 text-slate-500">
+                              <MapPin className="w-3 h-3" />
+                              {appt.location}
+                            </span>
+                          )}
+                        </div>
+
+                        {appt.notes && (
+                          <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
+                            Prep: {appt.notes}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
           </section>
 
-          {/* Daily Medication Schedule (Read-only schedule by time of day, no dose check-off log) */}
+          {/* Daily Medication Schedule (Read-only schedule by time of day, with compact List vs Detail toggle) */}
           <section className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
                 <Pill className="w-4 h-4 text-teal-700 shrink-0" />
-                <h2 className="text-base font-semibold text-slate-900">
-                  Daily Medication Schedule
+                <h2 className="text-base font-semibold text-slate-900 truncate">
+                  Daily Med Schedule
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('meds')}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-50 border border-sky-200 px-2.5 py-1 text-xs font-semibold text-sky-900 hover:bg-sky-100 whitespace-nowrap transition-colors"
-              >
-                <span>Full Med List</span>
-                <ArrowRight className="w-3.5 h-3.5 text-sky-700" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {activeMeds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMedScheduleView((prev) => (prev === 'detail' ? 'list' : 'detail'))
+                    }
+                    aria-label={
+                      medScheduleView === 'detail'
+                        ? 'Switch to compact medication list'
+                        : 'Switch to detailed medication view'
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${
+                      medScheduleView === 'list'
+                        ? 'border-teal-300 bg-teal-50 text-teal-900 hover:bg-teal-100'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {medScheduleView === 'detail' ? (
+                      <>
+                        <List className="w-3.5 h-3.5 shrink-0" />
+                        <span>List</span>
+                      </>
+                    ) : (
+                      <>
+                        <LayoutList className="w-3.5 h-3.5 shrink-0" />
+                        <span>Detail</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('meds')}
+                  className="inline-flex items-center gap-1 rounded-lg bg-sky-50 border border-sky-200 px-2.5 py-1 text-xs font-semibold text-sky-900 hover:bg-sky-100 whitespace-nowrap transition-colors"
+                >
+                  <span>Full Med List</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-sky-700" />
+                </button>
+              </div>
             </div>
 
             {activeMeds.length === 0 ? (
@@ -572,13 +770,37 @@ export const TodayDashboardView: React.FC<TodayDashboardViewProps> = ({
                   const list = medsBySlot[slot];
                   if (!list || list.length === 0) return null;
                   return (
-                    <div key={slot} className="space-y-2">
+                    <div key={slot} className={medScheduleView === 'list' ? 'space-y-1' : 'space-y-2'}>
                       <h3 className="text-xs font-semibold text-slate-500 border-b border-slate-100 pb-1">
                         {slot}
                       </h3>
                       <div className="divide-y divide-slate-100">
                         {list.map((med) => {
                           const lowRefill = med.pillCount <= med.refillThreshold;
+                          if (medScheduleView === 'list') {
+                            return (
+                              <div
+                                key={`${slot}-${med.id}`}
+                                className="py-1.5 flex items-center justify-between gap-3 text-sm"
+                              >
+                                <p className="min-w-0 truncate text-slate-900">
+                                  <span className="font-semibold">{med.name}</span>{' '}
+                                  <span className="text-xs text-slate-500">{med.dosage}</span>
+                                </p>
+                                <span
+                                  className={`font-mono tabular-nums text-[11px] font-semibold shrink-0 ${
+                                    med.pillCount <= 0
+                                      ? 'text-rose-700'
+                                      : lowRefill
+                                        ? 'text-amber-700'
+                                        : 'text-slate-500'
+                                  }`}
+                                >
+                                  {med.pillCount} left
+                                </span>
+                              </div>
+                            );
+                          }
                           return (
                             <div
                               key={`${slot}-${med.id}`}
