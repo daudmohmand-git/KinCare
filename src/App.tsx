@@ -82,6 +82,7 @@ type ActiveTab =
   | 'emergency';
 
 const EMAIL_LINK_STORAGE_KEY = 'kincare_email_for_signin';
+const USE_CUSTOM_EMAIL_LINK = import.meta.env.VITE_USE_CUSTOM_EMAIL_LINK === 'true';
 
 function formatAuthError(err: unknown, fallback: string): string {
   const code =
@@ -556,10 +557,31 @@ export default function App() {
     setSendingEmailLink(true);
     setAuthError(null);
     try {
-      await sendSignInLinkToEmail(auth, cleanEmail, {
-        url: `${window.location.origin}${window.location.pathname}`,
-        handleCodeInApp: true,
-      });
+      if (USE_CUSTOM_EMAIL_LINK) {
+        const res = await fetch('/api/send-signin-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail }),
+        });
+        if (!res.ok) {
+          let message = 'Could not send sign-in link right now. Please try again.';
+          try {
+            const errBody = (await res.json()) as { error?: unknown };
+            if (typeof errBody?.error === 'string' && errBody.error.trim()) {
+              message = errBody.error;
+            }
+          } catch {
+            // keep generic fallback message
+          }
+          setAuthError(message);
+          return false;
+        }
+      } else {
+        await sendSignInLinkToEmail(auth, cleanEmail, {
+          url: `${window.location.origin}${window.location.pathname}`,
+          handleCodeInApp: true,
+        });
+      }
       try {
         window.localStorage.setItem(EMAIL_LINK_STORAGE_KEY, cleanEmail);
       } catch {

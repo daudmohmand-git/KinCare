@@ -77,6 +77,21 @@ async function startServer() {
     });
   });
 
+  app.get('/api/download-preview-zip', (_req, res) => {
+    const filePath = path.resolve(__dirname, 'docs', 'kincare-branded-email-preview.zip');
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="kincare-branded-email-preview.zip"'
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ error: 'Preview ZIP archive not found.' });
+      }
+    });
+  });
+
   app.post('/api/scan-bottle', async (req, res) => {
     try {
       const body = req.body ?? {};
