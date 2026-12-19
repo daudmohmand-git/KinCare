@@ -153,8 +153,8 @@ async function startServer() {
             type: 'text',
             text:
               imageBlocks.length > 1
-                ? `These ${imageBlocks.length} photos show different angles of the same prescription bottle. Combine all visible label details across every photo into one complete record for medication name, dosage strength, frequency/directions, suggested schedule times, prescribing doctor, pill quantity, common medical purpose, pharmacy name/phone, Rx number, warning/special instructions, and physical pill appearance/description if printed on the label (color, shape, imprint).`
-                : 'Extract all visible prescription medication details from this bottle label. Return structured fields for medication name, dosage strength, frequency/directions, suggested schedule times, prescribing doctor, pill quantity, common medical purpose, pharmacy name/phone, Rx number, warning/special instructions, and physical pill appearance/description if printed on the label (color, shape, imprint).',
+                ? `These ${imageBlocks.length} photos show different angles of the same prescription bottle. Combine all visible label details across every photo into one complete record for patientName (the patient name printed on the label, or empty string if not visible), medication name, dosage strength, frequency/directions, suggested schedule times, prescribing doctor, pill quantity, common medical purpose, pharmacy name/phone, Rx number, warning/special instructions, and physical pill appearance/description if printed on the label (color, shape, imprint).`
+                : 'Extract all visible prescription medication details from this bottle label. Return structured fields for patientName (the patient name printed on the label, or empty string if not visible), medication name, dosage strength, frequency/directions, suggested schedule times, prescribing doctor, pill quantity, common medical purpose, pharmacy name/phone, Rx number, warning/special instructions, and physical pill appearance/description if printed on the label (color, shape, imprint).',
           },
         ],
         response_format: {
@@ -163,6 +163,11 @@ async function startServer() {
           schema: {
             type: 'object',
             properties: {
+              patientName: {
+                type: 'string',
+                description:
+                  'Full patient name printed on the prescription bottle label, or empty string if not visible or unreadable',
+              },
               name: {
                 type: 'string',
                 description: 'Medication brand or generic name without dosage, e.g. Lisinopril',
@@ -218,6 +223,7 @@ async function startServer() {
               },
             },
             required: [
+              'patientName',
               'name',
               'dosage',
               'frequency',

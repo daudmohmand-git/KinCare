@@ -20,10 +20,10 @@ import {
 import {
   BellRing,
   Calendar,
-  Camera,
   FileHeart,
   LayoutDashboard,
   LogOut,
+  Menu,
   NotebookPen,
   Pill,
   ShieldAlert,
@@ -108,6 +108,7 @@ export default function App() {
   } | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [familyModalOpen, setFamilyModalOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [scannedPrefill, setScannedPrefill] = useState<ScannedBottleResult | null>(null);
   const [prefillDoctorForAppt, setPrefillDoctorForAppt] = useState<CareContact | null>(null);
   const [seedingSampleData, setSeedingSampleData] = useState(false);
@@ -173,6 +174,15 @@ export default function App() {
     });
     return unsub;
   }, [ensureUserProfile]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [menuOpen]);
 
   // Listen to user's memberships & pending invites
   useEffect(() => {
@@ -620,121 +630,167 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {canEdit ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('meds');
-                  setScannerOpen(true);
-                }}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-3.5 md:px-4 py-2 text-xs md:text-sm font-semibold text-white hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
-              >
-                <Camera className="w-4 h-4 shrink-0" />
-                <span>Scan Bottle</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setFamilyModalOpen(true)}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs md:text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[40px]"
-              >
-                <Users className="w-4 h-4 shrink-0" />
-                <span>Family Circle</span>
-              </button>
-            )}
+          <div className="relative flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              className={`inline-flex items-center justify-center rounded-xl border min-h-[40px] min-w-[40px] transition-colors shrink-0 ${
+                menuOpen || activeTab === 'history' || activeTab === 'doctors'
+                  ? 'border-teal-300 bg-teal-50 text-teal-800'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Workspace Context Toolbar */}
-      <div className="border-b border-slate-200 bg-white/70 no-print">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-            {memberships.length > 1 ? (
-              <select
-                aria-label="Switch Care Circle"
-                value={activeCircleId}
-                onChange={(e) => setActiveCircleId(e.target.value)}
-                className="max-w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
-              >
-                {memberships.map((m) => (
-                  <option key={m.circleId} value={m.circleId}>
-                    {m.circleName} ({m.patientName})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="font-semibold text-slate-900">
-                {circle?.name || memberships[0]?.circleName}
-              </span>
-            )}
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
-            <span>Patient: {circle?.patientName || memberships[0]?.patientName}</span>
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
-            <span className="capitalize">Your role: {currentRole}</span>
-          </div>
+      {/* Top-Right Hamburger Menu Drawer */}
+      {menuOpen && (
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => setMenuOpen(false)}
+            className="fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-[1px] no-print"
+          />
+          <div
+            role="menu"
+            aria-label="Care Circle Menu"
+            className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px)+0.5rem)] md:top-[4.5rem] right-3 sm:right-6 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 overflow-hidden no-print"
+          >
+            {/* Care Circle Summary */}
+            <div className="px-4 py-3.5 bg-slate-50 border-b border-slate-200 space-y-1.5">
+              {memberships.length > 1 ? (
+                <select
+                  aria-label="Switch Care Circle"
+                  value={activeCircleId}
+                  onChange={(e) => {
+                    setActiveCircleId(e.target.value);
+                    setMenuOpen(false);
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                >
+                  {memberships.map((m) => (
+                    <option key={m.circleId} value={m.circleId}>
+                      {m.circleName} ({m.patientName})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-sm font-semibold text-slate-900 truncate">
+                  {circle?.name || memberships[0]?.circleName}
+                </p>
+              )}
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                <span className="truncate">
+                  Patient: <strong className="font-medium text-slate-800">{circle?.patientName || memberships[0]?.patientName}</strong>
+                </span>
+                <span className="capitalize shrink-0 text-slate-500">
+                  {currentRole}
+                </span>
+              </div>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {canEdit && isCircleEmpty && (
+            {/* Menu Links */}
+            <div className="p-2 space-y-1">
               <button
                 type="button"
-                onClick={handleLoadSampleData}
-                disabled={seedingSampleData}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60 min-h-[36px]"
+                role="menuitem"
+                onClick={() => {
+                  setActiveTab('history');
+                  setMenuOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px] ${
+                  activeTab === 'history'
+                    ? 'bg-amber-50 text-amber-950 font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
               >
-                {seedingSampleData ? 'Loading Sample Data...' : 'Load Sample Data'}
+                <span className="flex items-center gap-3">
+                  <FileHeart className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>History</span>
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">{medicalEvents.length}</span>
               </button>
-            )}
-            <PWAInstallButton compact />
-            <button
-              type="button"
-              onClick={() => setActiveTab('history')}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium min-h-[36px] transition-colors whitespace-nowrap ${
-                activeTab === 'history'
-                  ? 'border-amber-500 bg-amber-100 text-amber-950 font-semibold'
-                  : 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
-              }`}
-            >
-              <FileHeart className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-              <span>History ({medicalEvents.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('doctors')}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium min-h-[36px] transition-colors whitespace-nowrap ${
-                activeTab === 'doctors'
-                  ? 'border-sky-500 bg-sky-100 text-sky-950 font-semibold'
-                  : 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100'
-              }`}
-            >
-              <Stethoscope className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-              <span>Doctors ({savedDoctorCount})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setFamilyModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-900 hover:bg-indigo-100 min-h-[36px] transition-colors whitespace-nowrap"
-            >
-              <Users className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
-              <span>Family ({members.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              aria-label="Sign out"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100 min-h-[36px] transition-colors whitespace-nowrap"
-            >
-              <LogOut className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setActiveTab('doctors');
+                  setMenuOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px] ${
+                  activeTab === 'doctors'
+                    ? 'bg-sky-50 text-sky-950 font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Stethoscope className="w-4 h-4 text-sky-700 shrink-0" />
+                  <span>Doctors</span>
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">{savedDoctorCount}</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setFamilyModalOpen(true);
+                }}
+                className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors min-h-[44px]"
+              >
+                <span className="flex items-center gap-3">
+                  <Users className="w-4 h-4 text-indigo-700 shrink-0" />
+                  <span>Family</span>
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">{members.length}</span>
+              </button>
+
+              {canEdit && isCircleEmpty && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleLoadSampleData();
+                  }}
+                  disabled={seedingSampleData}
+                  className="w-full flex items-center justify-center rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60 min-h-[40px]"
+                >
+                  {seedingSampleData ? 'Loading Sample Data...' : 'Load Sample Data'}
+                </button>
+              )}
+
+              <div className="px-1 pt-1 empty:hidden">
+                <PWAInstallButton compact />
+              </div>
+            </div>
+
+            {/* Sign Out */}
+            <div className="p-2 border-t border-slate-200">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  handleSignOut();
+                }}
+                className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-rose-700 hover:bg-rose-50 transition-colors min-h-[44px]"
+              >
+                <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>Sign out</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* Pending Invite Banner if signed-in user received a new invite */}
       {pendingInvites.length > 0 && (
@@ -938,6 +994,11 @@ export default function App() {
       {/* Bottle Scanner Modal */}
       <BottleScannerModal
         open={scannerOpen}
+        expectedPatientName={
+          circle?.patientName ||
+          memberships.find((m) => m.circleId === activeCircleId)?.patientName ||
+          ''
+        }
         onClose={() => setScannerOpen(false)}
         onExtracted={(result) => {
           setScannerOpen(false);

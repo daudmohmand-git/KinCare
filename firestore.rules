@@ -583,7 +583,14 @@ service cloud.firestore {
         allow delete: if isVerifiedUser()
           && isValidId(circleId)
           && isValidId(vitalId)
-          && (isCircleAdmin(circleId) || existing().recordedByUid == request.auth.uid);
+          && (
+            isCircleAdmin(circleId)
+            || (
+              existing().recordedByUid == request.auth.uid
+              && isCircleMember(circleId)
+              && getMemberRole(circleId) == 'caregiver'
+            )
+          );
       }
 
       match /careContacts/{contactId} {

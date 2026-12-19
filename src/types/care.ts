@@ -197,6 +197,7 @@ export interface NoteAttachment {
 }
 
 export interface ScannedBottleResult {
+  patientName?: string;
   name: string;
   dosage: string;
   frequency: string;

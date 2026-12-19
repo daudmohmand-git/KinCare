@@ -1,11 +1,37 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Loader2, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Camera, Loader2, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import type { ScannedBottleResult } from '../types/care';
 
 interface BottleScannerModalProps {
   open: boolean;
+  expectedPatientName?: string;
   onClose: () => void;
   onExtracted: (data: ScannedBottleResult) => void;
+}
+
+const NAME_HONORIFICS = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'jr', 'sr']);
+
+function normalizeNameTokens(raw: string): string[] {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((tok) => tok.length > 1 && !NAME_HONORIFICS.has(tok));
+}
+
+function doesPatientNameMatch(bottleName: string, expectedName: string): boolean {
+  const bTokens = normalizeNameTokens(bottleName);
+  const eTokens = normalizeNameTokens(expectedName);
+  if (bTokens.length === 0 || eTokens.length === 0) return true;
+  if (bTokens.join(' ') === eTokens.join(' ')) return true;
+  const bSet = new Set(bTokens);
+  const eSet = new Set(eTokens);
+  const shorter = bSet.size <= eSet.size ? bSet : eSet;
+  const longer = bSet.size <= eSet.size ? eSet : bSet;
+  for (const token of shorter) {
+    if (!longer.has(token)) return false;
+  }
+  return true;
 }
 
 interface CapturedBottlePhoto {
@@ -63,6 +89,7 @@ async function compressImageToJpegBase64(file: File): Promise<{
 
 export const BottleScannerModal: React.FC<BottleScannerModalProps> = ({
   open,
+  expectedPatientName = '',
   onClose,
   onExtracted,
 }) => {
@@ -74,6 +101,7 @@ export const BottleScannerModal: React.FC<BottleScannerModalProps> = ({
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [guideImgError, setGuideImgError] = useState(false);
+  const [mismatchResult, setMismatchResult] = useState<ScannedBottleResult | null>(null);
 
   if (!open) return null;
 
@@ -85,6 +113,7 @@ export const BottleScannerModal: React.FC<BottleScannerModalProps> = ({
     setPhotos([]);
     setActiveIndex(0);
     setError(null);
+    setMismatchResult(null);
     onClose();
   };
 
@@ -170,9 +199,19 @@ export const BottleScannerModal: React.FC<BottleScannerModalProps> = ({
         throw new Error(payload.error || 'Could not read prescription label.');
       }
 
-      onExtracted(payload.result as ScannedBottleResult);
+      const result = payload.result as ScannedBottleResult;
+      const bottlePatient = (result.patientName || '').trim();
+      const targetPatient = expectedPatientName.trim();
+
+      if (bottlePatient && targetPatient && !doesPatientNameMatch(bottlePatient, targetPatient)) {
+        setMismatchResult(result);
+        return;
+      }
+
+      onExtracted(result);
       setPhotos([]);
       setActiveIndex(0);
+      setMismatchResult(null);
     } catch (err) {
       setError(
         err instanceof Error
@@ -209,6 +248,76 @@ export const BottleScannerModal: React.FC<BottleScannerModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {mismatchResult ? (
+          <div className="space-y-4">
+            <div
+              role="alert"
+              className="rounded-2xl border border-amber-300 bg-amber-50 p-4 space-y-3"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-1 min-w-0">
+                  <h3 className="text-sm font-semibold text-amber-950">
+                    Patient name does not match
+                  </h3>
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    The name on this prescription bottle does not match the patient in this care
+                    circle. Please double-check before adding this medication.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-white/80 border border-amber-200 p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-600">Name on bottle</span>
+                  <span className="font-semibold text-rose-800 text-right">
+                    {mismatchResult.patientName}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-amber-100 pt-2">
+                  <span className="text-slate-600">Care circle patient</span>
+                  <span className="font-semibold text-slate-900 text-right">
+                    {expectedPatientName}
+                  </span>
+                </div>
+                {mismatchResult.name && (
+                  <div className="flex items-center justify-between gap-3 border-t border-amber-100 pt-2">
+                    <span className="text-slate-600">Medication</span>
+                    <span className="font-medium text-slate-800 text-right">
+                      {mismatchResult.name}
+                      {mismatchResult.dosage ? ` (${mismatchResult.dosage})` : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={handleClose}
+                className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors min-h-[48px]"
+              >
+                Cancel — Don’t Add
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const confirmed = mismatchResult;
+                  setMismatchResult(null);
+                  setPhotos([]);
+                  setActiveIndex(0);
+                  onExtracted(confirmed);
+                }}
+                className="inline-flex items-center justify-center rounded-xl bg-amber-600 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-700 transition-colors min-h-[48px]"
+              >
+                Add Anyway
+              </button>
+            </div>
+          </div>
+        ) : (
+        <>
 
         {/* Main Viewer */}
         <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50 aspect-[4/3] relative flex items-center justify-center">
@@ -429,6 +538,8 @@ export const BottleScannerModal: React.FC<BottleScannerModalProps> = ({
               </div>
             )}
           </div>
+        )}
+        </>
         )}
       </div>
     </div>
