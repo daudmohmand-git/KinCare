@@ -57,7 +57,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-clip">
       <header className="w-full border-b border-slate-200 bg-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-8">
           <span className="text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             KinCare
           </span>
@@ -93,7 +93,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-16 space-y-16">
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-          <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
+          <div className="lg:col-span-6 min-w-0 flex flex-col justify-center space-y-6">
             <p className="text-sm font-medium text-teal-800">
               Private family caregiving hub
             </p>
@@ -115,7 +115,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             {needsEmailForLink ? (
               <form
                 onSubmit={handleConfirmEmailSubmit}
-                className="rounded-2xl border border-teal-200 bg-white p-4 sm:p-5 space-y-3 max-w-md"
+                className="w-full max-w-md min-w-0 rounded-2xl border border-teal-200 bg-white p-4 sm:p-5 space-y-3"
               >
                 <div className="space-y-1">
                   <p className="text-sm font-semibold text-slate-900">
@@ -133,7 +133,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   onChange={(e) => setConfirmEmailInput(e.target.value)}
                   placeholder="you@example.com"
                   autoComplete="email"
-                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                 />
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
@@ -153,13 +153,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </div>
               </form>
             ) : (
-              <div className="space-y-4 max-w-md">
-                <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="w-full max-w-md min-w-0 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-1">
                   <button
                     type="button"
                     onClick={onSignIn}
                     disabled={signingIn || sendingEmailLink}
-                    className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[48px]"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 rounded-xl bg-teal-700 px-5 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[48px]"
                   >
                     <ShieldCheck className="w-4 h-4 shrink-0" />
                     {signingIn ? 'Connecting Google Account...' : 'Sign in with Google'}
@@ -218,12 +218,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       placeholder="name@example.com"
                       autoComplete="email"
                       aria-label="Email address for sign-in link"
-                      className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                      className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                     />
                     <button
                       type="submit"
                       disabled={sendingEmailLink || signingIn}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap min-h-[44px]"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap min-h-[44px]"
                     >
                       <Mail className="w-4 h-4 text-teal-700 shrink-0" />
                       {sendingEmailLink ? 'Sending...' : 'Email sign-in link'}
@@ -555,7 +555,7 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
                     value={circleName}
                     onChange={(e) => setCircleName(e.target.value)}
                     placeholder="Enter a circle name"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                   />
                 </div>
                 <div className="min-w-0">
@@ -569,7 +569,7 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
                     value={patientName}
                     onChange={(e) => setPatientName(e.target.value)}
                     placeholder="Enter patient name"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                   />
                 </div>
                 <div className="min-w-0">
@@ -582,7 +582,7 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
                     value={primaryPhysician}
                     onChange={(e) => setPrimaryPhysician(e.target.value)}
                     placeholder="Doctor name"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                   />
                 </div>
                 <div className="min-w-0">
@@ -595,7 +595,7 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
                     value={preferredPharmacy}
                     onChange={(e) => setPreferredPharmacy(e.target.value)}
                     placeholder="Pharmacy name"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                   />
                 </div>
               </div>
