@@ -58,7 +58,7 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
     if (!isAdmin) return;
     const cleanEmail = trimTo(inviteEmail, FIELD_LIMITS.email).toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      setError('Enter a valid Google account email address.');
+      setError('Enter a valid email address.');
       return;
     }
 
@@ -81,7 +81,7 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
       });
       setInviteEmail('');
       setSuccess(
-        `Invite created for ${cleanEmail}. When they sign in to KinCare with that Google email, the invitation appears automatically.`
+        `Invite created for ${cleanEmail}. When they sign in to KinCare with that verified email, the invitation appears automatically.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create invite.');
@@ -181,7 +181,7 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
           <Lock className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
           <div className="text-xs text-slate-600 leading-relaxed">
             <span className="font-semibold text-slate-900">Verified Invite-Only Privacy:</span>{' '}
-            Only verified Google accounts explicitly invited by an Admin can access Mom&apos;s
+            Only verified accounts explicitly invited by an Admin can access Mom&apos;s
             medications, medical history, vitals, or appointments. Revoking a member removes access
             immediately.
           </div>
@@ -211,7 +211,7 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
                 maxLength={FIELD_LIMITS.email}
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="sibling@gmail.com"
+                placeholder="sibling@example.com"
                 className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
               />
               <select

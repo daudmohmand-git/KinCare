@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  isSignInWithEmailLink,
   onAuthStateChanged,
+  sendSignInLinkToEmail,
+  signInWithEmailLink,
   signInWithPopup,
   signOut,
   type User,
@@ -78,11 +81,42 @@ type ActiveTab =
   | 'doctors'
   | 'emergency';
 
+const EMAIL_LINK_STORAGE_KEY = 'kincare_email_for_signin';
+
+function formatAuthError(err: unknown, fallback: string): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return 'Email link sign-in is not enabled yet. Turn on Email/Password and Email link (passwordless sign-in) in Firebase Console → Authentication → Sign-in method.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/invalid-action-code':
+    case 'auth/expired-action-code':
+      return 'This sign-in link has expired or was already used. Request a new link below.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for Firebase sign-in yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.';
+    case 'auth/too-many-requests':
+      return 'Too many sign-in attempts. Please wait a minute and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Google Sign-In was cancelled.';
+    default:
+      return err instanceof Error ? err.message : fallback;
+  }
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [sendingEmailLink, setSendingEmailLink] = useState(false);
+  const [emailLinkSentTo, setEmailLinkSentTo] = useState<string | null>(null);
+  const [needsEmailForLink, setNeedsEmailForLink] = useState(false);
+  const [completingEmailLink, setCompletingEmailLink] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const emailLinkCheckedRef = useRef(false);
 
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
   const [membershipsLoaded, setMembershipsLoaded] = useState(false);
@@ -174,6 +208,47 @@ export default function App() {
     });
     return unsub;
   }, [ensureUserProfile]);
+
+  // Complete passwordless email sign-in link on redirect back into the app
+  useEffect(() => {
+    if (emailLinkCheckedRef.current) return;
+    emailLinkCheckedRef.current = true;
+    const href = window.location.href;
+    if (!isSignInWithEmailLink(auth, href)) return;
+
+    let savedEmail: string | null = null;
+    try {
+      savedEmail = window.localStorage.getItem(EMAIL_LINK_STORAGE_KEY);
+    } catch {
+      savedEmail = null;
+    }
+
+    if (!savedEmail) {
+      setNeedsEmailForLink(true);
+      return;
+    }
+
+    setCompletingEmailLink(true);
+    setAuthError(null);
+    signInWithEmailLink(auth, savedEmail, href)
+      .then(() => {
+        try {
+          window.localStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+        } catch {
+          // ignore storage cleanup errors
+        }
+        window.history.replaceState({}, document.title, window.location.pathname);
+      })
+      .catch((err) => {
+        setAuthError(
+          formatAuthError(err, 'Could not complete email sign-in. Request a new link.')
+        );
+        window.history.replaceState({}, document.title, window.location.pathname);
+      })
+      .finally(() => {
+        setCompletingEmailLink(false);
+      });
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -465,21 +540,88 @@ export default function App() {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       setAuthError(
-        err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.'
+        formatAuthError(err, 'Google Sign-In was cancelled or failed.')
       );
     } finally {
       setSigningIn(false);
     }
   };
 
+  const handleSendEmailLink = async (email: string): Promise<boolean> => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setAuthError('Please enter a valid email address.');
+      return false;
+    }
+    setSendingEmailLink(true);
+    setAuthError(null);
+    try {
+      await sendSignInLinkToEmail(auth, cleanEmail, {
+        url: `${window.location.origin}${window.location.pathname}`,
+        handleCodeInApp: true,
+      });
+      try {
+        window.localStorage.setItem(EMAIL_LINK_STORAGE_KEY, cleanEmail);
+      } catch {
+        // ignore storage errors; user can confirm email when opening the link
+      }
+      setEmailLinkSentTo(cleanEmail);
+      return true;
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'Could not send sign-in link.'));
+      return false;
+    } finally {
+      setSendingEmailLink(false);
+    }
+  };
+
+  const handleResetEmailLink = () => {
+    setEmailLinkSentTo(null);
+    setAuthError(null);
+  };
+
+  const handleCompleteEmailLink = async (email: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setAuthError('Please enter the email address you used to request the link.');
+      return;
+    }
+    setCompletingEmailLink(true);
+    setAuthError(null);
+    try {
+      await signInWithEmailLink(auth, cleanEmail, window.location.href);
+      try {
+        window.localStorage.removeItem(EMAIL_LINK_STORAGE_KEY);
+      } catch {
+        // ignore storage cleanup errors
+      }
+      setNeedsEmailForLink(false);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch (err) {
+      setAuthError(
+        formatAuthError(err, 'Could not verify this sign-in link. Request a new link.')
+      );
+    } finally {
+      setCompletingEmailLink(false);
+    }
+  };
+
+  const handleCancelEmailLinkPrompt = () => {
+    setNeedsEmailForLink(false);
+    setAuthError(null);
+    window.history.replaceState({}, document.title, window.location.pathname);
+  };
+
   const handleSignOut = async () => {
     await signOut(auth);
   };
 
-  if (!authReady) {
+  if (!authReady || completingEmailLink) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <p className="text-sm font-medium text-slate-500">Loading KinCare...</p>
+        <p className="text-sm font-medium text-slate-500">
+          {completingEmailLink ? 'Signing you in...' : 'Loading KinCare...'}
+        </p>
       </div>
     );
   }
@@ -491,6 +633,13 @@ export default function App() {
           onSignIn={handleSignIn}
           signingIn={signingIn}
           authError={authError}
+          onSendEmailLink={handleSendEmailLink}
+          sendingEmailLink={sendingEmailLink}
+          emailLinkSentTo={emailLinkSentTo}
+          onResetEmailLink={handleResetEmailLink}
+          needsEmailForLink={needsEmailForLink}
+          onCompleteEmailLink={handleCompleteEmailLink}
+          onCancelEmailLink={handleCancelEmailLinkPrompt}
         />
         <OfflineIndicator />
       </>

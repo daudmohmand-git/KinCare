@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   HeartHandshake,
   Lock,
+  Mail,
   Plus,
   ShieldCheck,
   Smartphone,
@@ -11,7 +12,6 @@ import {
 } from 'lucide-react';
 import { doc, collection, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { seedSampleCircleData } from '../lib/sampleData';
 import { FIELD_LIMITS, trimTo, type CircleInvite } from '../types/care';
 import { PWAInstallButton } from './PWAControls';
 
@@ -19,14 +19,40 @@ interface AuthScreenProps {
   onSignIn: () => Promise<void>;
   signingIn: boolean;
   authError: string | null;
+  onSendEmailLink: (email: string) => Promise<boolean>;
+  sendingEmailLink: boolean;
+  emailLinkSentTo: string | null;
+  onResetEmailLink: () => void;
+  needsEmailForLink: boolean;
+  onCompleteEmailLink: (email: string) => Promise<void>;
+  onCancelEmailLink: () => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   onSignIn,
   signingIn,
   authError,
+  onSendEmailLink,
+  sendingEmailLink,
+  emailLinkSentTo,
+  onResetEmailLink,
+  needsEmailForLink,
+  onCompleteEmailLink,
+  onCancelEmailLink,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [confirmEmailInput, setConfirmEmailInput] = useState('');
+
+  const handleEmailLinkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onSendEmailLink(emailInput);
+  };
+
+  const handleConfirmEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onCompleteEmailLink(confirmEmailInput);
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-clip">
@@ -86,18 +112,126 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={onSignIn}
-                disabled={signingIn}
-                className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[48px]"
+            {needsEmailForLink ? (
+              <form
+                onSubmit={handleConfirmEmailSubmit}
+                className="rounded-2xl border border-teal-200 bg-white p-4 sm:p-5 space-y-3 max-w-md"
               >
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                {signingIn ? 'Connecting Google Account...' : 'Sign in with Google to Start'}
-              </button>
-              <PWAInstallButton />
-            </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-slate-900">
+                    Confirm your email to finish signing in
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    You opened this sign-in link in a different browser or app. Enter the email
+                    address that received the link.
+                  </p>
+                </div>
+                <input
+                  type="email"
+                  required
+                  value={confirmEmailInput}
+                  onChange={(e) => setConfirmEmailInput(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                />
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 transition-colors min-h-[44px]"
+                  >
+                    <Mail className="w-4 h-4 shrink-0" />
+                    Finish signing in
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelEmailLink}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[44px]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-4 max-w-md">
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    disabled={signingIn || sendingEmailLink}
+                    className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[48px]"
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    {signingIn ? 'Connecting Google Account...' : 'Sign in with Google'}
+                  </button>
+                  <PWAInstallButton />
+                </div>
+
+                <div className="flex items-center gap-3 text-xs text-slate-400">
+                  <div className="h-px flex-1 bg-slate-200" />
+                  <span>or continue with any email</span>
+                  <div className="h-px flex-1 bg-slate-200" />
+                </div>
+
+                {emailLinkSentTo ? (
+                  <div className="rounded-2xl border border-teal-200 bg-teal-50/70 p-4 space-y-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+                      <div className="space-y-1 text-sm">
+                        <p className="font-semibold text-slate-900">Check your inbox</p>
+                        <p className="text-slate-700 text-xs leading-relaxed">
+                          We sent a one-time sign-in link to{' '}
+                          <span className="font-semibold">{emailLinkSentTo}</span>. Tap the link on
+                          this device to sign in—no password needed. Check spam/junk if you don&apos;t
+                          see it within a minute.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 pl-7">
+                      <button
+                        type="button"
+                        onClick={() => onSendEmailLink(emailLinkSentTo)}
+                        disabled={sendingEmailLink}
+                        className="text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-2 disabled:opacity-60 min-h-[36px]"
+                      >
+                        {sendingEmailLink ? 'Resending...' : 'Resend link'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onResetEmailLink}
+                        className="text-xs font-medium text-slate-600 hover:text-slate-900 min-h-[36px]"
+                      >
+                        Use a different email
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleEmailLinkSubmit}
+                    className="flex flex-col sm:flex-row gap-2.5"
+                  >
+                    <input
+                      type="email"
+                      required
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="name@example.com"
+                      autoComplete="email"
+                      aria-label="Email address for sign-in link"
+                      className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={sendingEmailLink || signingIn}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap min-h-[44px]"
+                    >
+                      <Mail className="w-4 h-4 text-teal-700 shrink-0" />
+                      {sendingEmailLink ? 'Sending...' : 'Email sign-in link'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500 pt-2">
               <span className="inline-flex items-center gap-1.5">
@@ -161,7 +295,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </p>
             <p className="text-sm text-slate-600 leading-relaxed">
               Schedule visits with pop-up phone reminders, calendar exports, and post-visit doctor
-              notes—protected by verified Google accounts and invite-only family roles.
+              notes—protected by verified email or Google accounts and invite-only family roles.
             </p>
           </div>
         </section>
@@ -183,11 +317,11 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
   onSignOut,
   onCircleReady,
 }) => {
-  const [circleName, setCircleName] = useState("Mom's Care Circle");
-  const [patientName, setPatientName] = useState('Mom');
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [circleName, setCircleName] = useState('');
+  const [patientName, setPatientName] = useState('');
   const [primaryPhysician, setPrimaryPhysician] = useState('');
   const [preferredPharmacy, setPreferredPharmacy] = useState('');
-  const [includeSampleData, setIncludeSampleData] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -220,22 +354,9 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
       };
       if (primaryPhysician.trim()) {
         circlePayload.primaryPhysician = trimTo(primaryPhysician, FIELD_LIMITS.physician);
-      } else if (includeSampleData) {
-        circlePayload.primaryPhysician = 'Dr. Eleanor Vance';
-        circlePayload.primaryPhysicianPhone = '(555) 234-8910';
       }
       if (preferredPharmacy.trim()) {
         circlePayload.preferredPharmacy = trimTo(preferredPharmacy, FIELD_LIMITS.pharmacy);
-      } else if (includeSampleData) {
-        circlePayload.preferredPharmacy = 'Oakwood Pharmacy';
-        circlePayload.pharmacyPhone = '(555) 123-4567';
-      }
-      if (includeSampleData) {
-        circlePayload.dateOfBirth = '1952-04-18';
-        circlePayload.bloodType = 'O+';
-        circlePayload.emergencyContactName = displayName;
-        circlePayload.emergencyContactPhone = '(555) 890-1234';
-        circlePayload.insuranceSummary = 'Medicare Part A/B + BlueCross Medigap';
       }
 
       batch.set(doc(db, 'careCircles', circleId), circlePayload);
@@ -255,9 +376,6 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
       });
 
       await batch.commit();
-      if (includeSampleData) {
-        await seedSampleCircleData(circleId, user.uid, displayName);
-      }
       onCircleReady(circleId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create Care Circle.');
@@ -334,7 +452,9 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
             Welcome, {user.displayName?.split(' ')[0] || 'there'}
           </h1>
           <p className="text-sm text-slate-600">
-            Join an existing family Care Circle invitation or create a private Care Circle for Mom.
+            {pendingInvites.length > 0
+              ? 'Accept a family invitation below, or start your own empty Care Circle.'
+              : "You aren't part of a Care Circle yet. When you're ready, create an empty Care Circle or ask a family admin to invite your email address."}
           </p>
         </div>
 
@@ -382,104 +502,134 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
           </section>
         )}
 
-        <section className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 space-y-6">
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Create a New Care Circle
-            </h2>
-            <p className="text-sm text-slate-600">
-              You will be the primary Admin and can invite siblings or caregivers by their Google
-              email anytime.
-            </p>
-          </div>
-
-          <form onSubmit={handleCreateCircle} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Care Circle Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={FIELD_LIMITS.circleName}
-                  value={circleName}
-                  onChange={(e) => setCircleName(e.target.value)}
-                  placeholder="e.g. Mom's Care Circle"
-                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
-                />
-              </div>
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Patient / Loved One Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={FIELD_LIMITS.patientName}
-                  value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
-                  placeholder="e.g. Mom (Margaret)"
-                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
-                />
-              </div>
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Primary Physician (Optional)
-                </label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.physician}
-                  value={primaryPhysician}
-                  onChange={(e) => setPrimaryPhysician(e.target.value)}
-                  placeholder="e.g. Dr. Eleanor Vance"
-                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
-                />
-              </div>
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Preferred Pharmacy (Optional)
-                </label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.pharmacy}
-                  value={preferredPharmacy}
-                  onChange={(e) => setPreferredPharmacy(e.target.value)}
-                  placeholder="e.g. Oakwood Pharmacy"
-                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
-                />
-              </div>
+        {!showCreateForm ? (
+          <section className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 text-center space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-teal-700">
+              <HeartHandshake className="w-6 h-6" />
             </div>
-
-            <label className="flex items-start gap-2.5 text-sm text-slate-700 pt-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeSampleData}
-                onChange={(e) => setIncludeSampleData(e.target.checked)}
-                className="w-4 h-4 mt-0.5 rounded border-slate-300 text-teal-700"
-              />
-              <span>
-                Include sample testing data (3 prescriptions with a refill alert, allergy, surgery,
-                vitals, care contact, and doctor visit)
-              </span>
-            </label>
-
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <Smartphone className="w-4 h-4 text-teal-700" />
-                <span>Syncs live across all invited family devices</span>
-              </div>
+            <div className="space-y-1 max-w-md mx-auto">
+              <h2 className="text-lg font-semibold text-slate-900">
+                No Care Circle Yet
+              </h2>
+              <p className="text-sm text-slate-600">
+                Your workspace starts completely empty—nothing is created or loaded until you
+                choose to set one up.
+              </p>
+            </div>
+            <div className="pt-1">
               <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[44px]"
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setShowCreateForm(true);
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 transition-colors min-h-[44px]"
               >
                 <Plus className="w-4 h-4" />
-                {submitting ? 'Creating Circle...' : 'Create Care Circle'}
+                Create a Care Circle
               </button>
             </div>
-          </form>
-        </section>
+          </section>
+        ) : (
+          <section className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 space-y-6">
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold text-slate-900">
+                Create an Empty Care Circle
+              </h2>
+              <p className="text-sm text-slate-600">
+                You will be the primary Admin and can invite family members or load sample data
+                later from inside the app if you want to try it out.
+              </p>
+            </div>
+
+            <form onSubmit={handleCreateCircle} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Care Circle Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={FIELD_LIMITS.circleName}
+                    value={circleName}
+                    onChange={(e) => setCircleName(e.target.value)}
+                    placeholder="Enter a circle name"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Patient / Loved One Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={FIELD_LIMITS.patientName}
+                    value={patientName}
+                    onChange={(e) => setPatientName(e.target.value)}
+                    placeholder="Enter patient name"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Primary Physician (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.physician}
+                    value={primaryPhysician}
+                    onChange={(e) => setPrimaryPhysician(e.target.value)}
+                    placeholder="Doctor name"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Preferred Pharmacy (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.pharmacy}
+                    value={preferredPharmacy}
+                    onChange={(e) => setPreferredPharmacy(e.target.value)}
+                    placeholder="Pharmacy name"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-2 text-xs text-slate-500">
+                  <Smartphone className="w-4 h-4 text-teal-700" />
+                  <span>Syncs live across all invited family devices</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setShowCreateForm(false);
+                    }}
+                    disabled={submitting}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 min-h-[44px]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[44px]"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {submitting ? 'Creating Circle...' : 'Create Care Circle'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
+        )}
       </main>
     </div>
   );
