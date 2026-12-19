@@ -146,6 +146,7 @@ export default function App() {
   const [scannedPrefill, setScannedPrefill] = useState<ScannedBottleResult | null>(null);
   const [prefillDoctorForAppt, setPrefillDoctorForAppt] = useState<CareContact | null>(null);
   const [seedingSampleData, setSeedingSampleData] = useState(false);
+  const [samplePromptDismissed, setSamplePromptDismissed] = useState(false);
   const seedingSampleRef = useRef(false);
   const [loadedFlags, setLoadedFlags] = useState({
     meds: false,
@@ -258,6 +259,20 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [menuOpen]);
+
+  // Sync per-user, per-circle dismissal of the sample data prompt
+  useEffect(() => {
+    if (!user?.uid || !activeCircleId) {
+      setSamplePromptDismissed(false);
+      return;
+    }
+    try {
+      const key = `kincare_hide_sample_data_${user.uid}_${activeCircleId}`;
+      setSamplePromptDismissed(window.localStorage.getItem(key) === '1');
+    } catch {
+      setSamplePromptDismissed(false);
+    }
+  }, [user?.uid, activeCircleId]);
 
   // Listen to user's memberships & pending invites
   useEffect(() => {
@@ -682,6 +697,8 @@ export default function App() {
     vitals.length === 0 &&
     appointments.length === 0;
 
+  const showSampleDataAction = canEdit && isCircleEmpty && !samplePromptDismissed;
+
   const handleLoadSampleData = async () => {
     if (!canEdit || !activeCircleId || seedingSampleRef.current || seedingSampleData) return;
     seedingSampleRef.current = true;
@@ -691,6 +708,15 @@ export default function App() {
     } finally {
       seedingSampleRef.current = false;
       setSeedingSampleData(false);
+    }
+  };
+
+  const handleDismissSamplePrompt = () => {
+    setSamplePromptDismissed(true);
+    try {
+      window.localStorage.setItem(`kincare_hide_sample_data_${user.uid}_${activeCircleId}`, '1');
+    } catch {
+      // ignore storage write errors
     }
   };
 
@@ -902,7 +928,7 @@ export default function App() {
                 <span className="text-xs text-slate-500 tabular-nums">{members.length}</span>
               </button>
 
-              {canEdit && isCircleEmpty && (
+              {showSampleDataAction && (
                 <button
                   type="button"
                   role="menuitem"
@@ -1019,7 +1045,9 @@ export default function App() {
               }));
               setActiveTab('journal');
             }}
-            onLoadSampleData={isCircleEmpty ? handleLoadSampleData : undefined}
+            onLoadSampleData={showSampleDataAction ? handleLoadSampleData : undefined}
+            onDismissSamplePrompt={handleDismissSamplePrompt}
+            hideSamplePrompt={samplePromptDismissed}
             seedingSampleData={seedingSampleData}
           />
         )}
@@ -1036,7 +1064,7 @@ export default function App() {
             onOpenScanner={() => setScannerOpen(true)}
             scannedPrefill={scannedPrefill}
             onClearScannedPrefill={() => setScannedPrefill(null)}
-            onLoadSampleData={isCircleEmpty ? handleLoadSampleData : undefined}
+            onLoadSampleData={showSampleDataAction ? handleLoadSampleData : undefined}
             seedingSampleData={seedingSampleData}
           />
         )}

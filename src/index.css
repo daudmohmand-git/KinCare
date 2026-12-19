@@ -19,6 +19,15 @@
   }
 }
 
+/* Prevent iOS Safari from auto-zooming the viewport when focusing form fields on phones */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }

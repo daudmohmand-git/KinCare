@@ -161,6 +161,9 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     nextCount: number;
     added: number;
   } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Medication | null>(null);
+  const [deletingMed, setDeletingMed] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const savedDoctors = useMemo(
     () =>
@@ -645,9 +648,12 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     }
   };
 
-  const handleDelete = async (med: Medication) => {
-    if (!canEdit) return;
+  const handleConfirmDelete = async () => {
+    if (!canEdit || !deleteTarget || deletingMed) return;
+    const med = deleteTarget;
     const path = `careCircles/${circleId}/medications/${med.id}`;
+    setDeletingMed(true);
+    setDeleteError(null);
     try {
       await deleteDoc(doc(db, 'careCircles', circleId, 'medications', med.id));
       if (med.pillPhotoAttachmentId) {
@@ -655,8 +661,12 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
           doc(db, 'careCircles', circleId, 'noteAttachments', med.pillPhotoAttachmentId)
         ).catch(() => {});
       }
+      setDeleteTarget(null);
     } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete medication.');
       handleFirestoreError(err, OperationType.DELETE, path);
+    } finally {
+      setDeletingMed(false);
     }
   };
 
@@ -948,7 +958,10 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDelete(med)}
+                          onClick={() => {
+                            setDeleteError(null);
+                            setDeleteTarget(med);
+                          }}
                           aria-label={`Delete ${med.name}`}
                           className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-700 hover:bg-rose-50"
                         >
@@ -1058,41 +1071,47 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       {/* Add / Edit Medication Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4">
-          <div className="w-full max-w-xl rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5 max-h-[92vh] overflow-y-auto overflow-x-hidden">
-            <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
+          <div className="w-full max-w-xl rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 max-h-[88dvh] flex flex-col overflow-hidden">
+            <div className="shrink-0 px-5 pt-3 pb-3 sm:px-6 sm:pt-5 sm:pb-4 border-b border-slate-100 space-y-3">
+              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
 
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-slate-900">
-                  {editingMed ? 'Edit Medication' : 'Save Medication'}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Review all prescription details before saving to Mom&apos;s care list.
-                </p>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    {editingMed ? 'Edit Medication' : 'Save Medication'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Review all prescription details before saving to Mom&apos;s care list.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  aria-label="Close medication form"
+                  className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                aria-label="Close medication form"
-                className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
 
-            {scanNote && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 break-words">
-                <strong className="font-semibold">Scanner Note:</strong> {scanNote}
-              </div>
-            )}
+            <form
+              id="kincare-med-form"
+              onSubmit={handleSave}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 space-y-4"
+            >
+              {scanNote && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 break-words">
+                  <strong className="font-semibold">Scanner Note:</strong> {scanNote}
+                </div>
+              )}
 
-            {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 break-words">
-                {error}
-              </div>
-            )}
+              {error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 break-words">
+                  {error}
+                </div>
+              )}
 
-            <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="min-w-0">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1427,24 +1446,25 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                   />
                 </div>
               </div>
-
-              <div className="flex flex-wrap justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[44px]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || processingPhoto}
-                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[44px]"
-                >
-                  {saving ? 'Saving...' : editingMed ? 'Save Changes' : 'Add Medication'}
-                </button>
-              </div>
             </form>
+
+            <div className="shrink-0 border-t border-slate-200 bg-white px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] sm:px-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="flex-1 sm:flex-none rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[44px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="kincare-med-form"
+                disabled={saving || processingPhoto}
+                className="flex-1 sm:flex-none rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[44px] whitespace-nowrap"
+              >
+                {saving ? 'Saving...' : editingMed ? 'Save Changes' : 'Add Medication'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1452,44 +1472,50 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       {/* Prompt to Save New Doctor After Adding/Saving Medication */}
       {newDoctorPrompt && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4">
-          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5 max-h-[92vh] overflow-y-auto overflow-x-hidden">
-            <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 max-h-[88dvh] flex flex-col overflow-hidden">
+            <div className="shrink-0 px-5 pt-3 pb-3 sm:px-6 sm:pt-5 sm:pb-4 border-b border-slate-100 space-y-3">
+              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
 
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
-                  <Stethoscope className="w-5 h-5 text-teal-700" />
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
+                    <Stethoscope className="w-5 h-5 text-teal-700" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-semibold text-slate-900">
+                      Add New Doctor to Doctors?
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-0.5 break-words">
+                      <strong className="font-semibold text-slate-900">
+                        {newDoctorPrompt.name}
+                      </strong>{' '}
+                      is not in Mom&apos;s Doctors directory yet. Would you like to save them for
+                      future prescriptions and appointments?
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <h2 className="text-lg font-semibold text-slate-900">
-                    Add New Doctor to Doctors?
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5 break-words">
-                    <strong className="font-semibold text-slate-900">
-                      {newDoctorPrompt.name}
-                    </strong>{' '}
-                    is not in Mom&apos;s Doctors directory yet. Would you like to save them for
-                    future prescriptions and appointments?
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setNewDoctorPrompt(null)}
+                  aria-label="Skip adding doctor"
+                  className="min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setNewDoctorPrompt(null)}
-                aria-label="Skip adding doctor"
-                className="min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
 
-            {newDoctorError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                {newDoctorError}
-              </div>
-            )}
+            <form
+              id="kincare-new-doctor-form"
+              onSubmit={handleSaveNewDoctorFromPrompt}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 space-y-4"
+            >
+              {newDoctorError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                  {newDoctorError}
+                </div>
+              )}
 
-            <form onSubmit={handleSaveNewDoctorFromPrompt} className="space-y-4">
               <div className="space-y-3">
                 <div className="min-w-0">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1503,7 +1529,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                     onChange={(e) =>
                       setNewDoctorPrompt({ ...newDoctorPrompt, name: e.target.value })
                     }
-                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                   />
                 </div>
                 <div className="min-w-0">
@@ -1519,7 +1545,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                       setNewDoctorPrompt({ ...newDoctorPrompt, specialty: e.target.value })
                     }
                     placeholder="e.g. Primary Care, Cardiology (defaults to Physician)"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                   />
                   <datalist id="kincare-med-doctor-specialties">
                     {DOCTOR_SPECIALTY_SUGGESTIONS.map((s) => (
@@ -1539,7 +1565,7 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                       setNewDoctorPrompt({ ...newDoctorPrompt, phone: e.target.value })
                     }
                     placeholder="(555) 392-4410"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm font-mono text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                   />
                 </div>
                 <div className="min-w-0">
@@ -1557,28 +1583,95 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                       })
                     }
                     placeholder="e.g. Heart Center, Suite 310"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
                   />
                 </div>
               </div>
-
-              <div className="flex flex-wrap justify-end gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setNewDoctorPrompt(null)}
-                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[44px]"
-                >
-                  No, Skip
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingNewDoctor}
-                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[44px]"
-                >
-                  {savingNewDoctor ? 'Saving...' : 'Save Doctor'}
-                </button>
-              </div>
             </form>
+
+            <div className="shrink-0 border-t border-slate-200 bg-white px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] sm:px-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setNewDoctorPrompt(null)}
+                className="flex-1 sm:flex-none rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[44px]"
+              >
+                No, Skip
+              </button>
+              <button
+                type="submit"
+                form="kincare-new-doctor-form"
+                disabled={savingNewDoctor}
+                className="flex-1 sm:flex-none rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[44px] whitespace-nowrap"
+              >
+                {savingNewDoctor ? 'Saving...' : 'Save Doctor'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Medication Delete Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-med-title"
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] space-y-4"
+          >
+            <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5 text-rose-700" />
+                </div>
+                <div className="min-w-0">
+                  <h2 id="delete-med-title" className="text-lg font-semibold text-slate-900">
+                    Delete {deleteTarget.name}?
+                  </h2>
+                  <p className="text-sm text-slate-600 mt-1 break-words">
+                    {deleteTarget.dosage ? `${deleteTarget.dosage} · ` : ''}
+                    This permanently removes this medication from the care list.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!deletingMed) setDeleteTarget(null);
+                }}
+                aria-label="Cancel delete"
+                className="min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {deleteError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 break-words">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deletingMed}
+                className="flex-1 sm:flex-none rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 min-h-[44px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deletingMed}
+                className="flex-1 sm:flex-none rounded-xl bg-rose-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-60 min-h-[44px] whitespace-nowrap"
+              >
+                {deletingMed ? 'Deleting...' : 'Delete Medication'}
+              </button>
+            </div>
           </div>
         </div>
       )}
