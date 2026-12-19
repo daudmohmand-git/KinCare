@@ -757,7 +757,7 @@ export default function App() {
     {
       id: 'journal',
       label: 'Journal & Vitals',
-      mobileLabel: 'Journal/Vitals',
+      mobileLabel: 'Log',
       icon: NotebookPen,
       activeClass: 'bg-emerald-50 text-emerald-800',
       inactiveIconClass: 'text-emerald-600',
