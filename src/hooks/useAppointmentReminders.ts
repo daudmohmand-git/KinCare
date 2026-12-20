@@ -16,26 +16,6 @@ function getNotificationPermission(): NotificationSupportState {
   return Notification.permission as NotificationSupportState;
 }
 
-function loadNotifiedSet(): Set<string> {
-  try {
-    const raw = localStorage.getItem(NOTIFIED_STORAGE_KEY);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed) : new Set();
-  } catch {
-    return new Set();
-  }
-}
-
-function saveNotifiedSet(set: Set<string>): void {
-  try {
-    const items = Array.from(set).slice(-100);
-    localStorage.setItem(NOTIFIED_STORAGE_KEY, JSON.stringify(items));
-  } catch {
-    // Ignore storage failures
-  }
-}
-
 async function dispatchDeviceNotification(title: string, body: string, tag: string) {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
@@ -69,16 +49,25 @@ async function dispatchDeviceNotification(title: string, body: string, tag: stri
 
 export function useAppointmentReminders(
   appointments: Appointment[],
-  patientName: string
+  patientName: string,
+  options?: { scopeKey?: string | null; enabled?: boolean }
 ) {
+  const scopeKey = options?.scopeKey ?? null;
+  const enabled = options?.enabled ?? true;
   const [permission, setPermission] = useState<NotificationSupportState>(
     getNotificationPermission
   );
   const [activeInAppAlert, setActiveInAppAlert] = useState<{
     id: string;
+    scopeKey: string | null;
     title: string;
     body: string;
   } | null>(null);
+
+  // Immediately clear any visible alert when switching accounts or care circles
+  useEffect(() => {
+    setActiveInAppAlert(null);
+  }, [scopeKey, enabled]);
 
   const requestPermission = useCallback(async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -107,9 +96,33 @@ export function useAppointmentReminders(
   }, [patientName, requestPermission]);
 
   useEffect(() => {
+    if (!enabled || !scopeKey) return;
+
+    const storageKey = `${NOTIFIED_STORAGE_KEY}:${scopeKey}`;
+
+    const loadScopedNotified = (): Set<string> => {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? new Set(parsed) : new Set();
+      } catch {
+        return new Set();
+      }
+    };
+
+    const saveScopedNotified = (set: Set<string>): void => {
+      try {
+        const items = Array.from(set).slice(-100);
+        localStorage.setItem(storageKey, JSON.stringify(items));
+      } catch {
+        // Ignore storage failures
+      }
+    };
+
     const checkReminders = async () => {
       const nowMs = Date.now();
-      const notified = loadNotifiedSet();
+      const notified = loadScopedNotified();
       let changed = false;
 
       for (const appt of appointments) {
@@ -138,33 +151,39 @@ export function useAppointmentReminders(
               appt.location ? ` · ${appt.location}` : ''
             }`;
 
-            setActiveInAppAlert({ id: appt.id, title, body });
+            setActiveInAppAlert({ id: appt.id, scopeKey, title, body });
             if (getNotificationPermission() === 'granted') {
-              await dispatchDeviceNotification(title, body, `appt-${appt.id}`);
+              await dispatchDeviceNotification(title, body, `appt-${scopeKey}-${appt.id}`);
             }
           }
         }
       }
 
       if (changed) {
-        saveNotifiedSet(notified);
+        saveScopedNotified(notified);
       }
     };
 
     checkReminders();
     const interval = window.setInterval(checkReminders, 30_000);
     return () => window.clearInterval(interval);
-  }, [appointments, patientName]);
+  }, [appointments, patientName, scopeKey, enabled]);
 
   const dismissInAppAlert = useCallback(() => {
     setActiveInAppAlert(null);
   }, []);
 
+  const visibleAlert =
+    enabled && activeInAppAlert && activeInAppAlert.scopeKey === scopeKey
+      ? activeInAppAlert
+      : null;
+
   return {
     permission,
     requestPermission,
     sendTestNotification,
-    activeInAppAlert,
+    activeInAppAlert: visibleAlert,
     dismissInAppAlert,
   };
 }
+

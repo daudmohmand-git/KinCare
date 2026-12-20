@@ -226,25 +226,61 @@ export default function App() {
     }
   }, []);
 
+  const lastUidRef = useRef<string | null>(null);
+
+  const resetCircleData = useCallback(() => {
+    setCircle(null);
+    setMembers([]);
+    setCircleInvites([]);
+    setMedications([]);
+    setMedicalEvents([]);
+    setVitals([]);
+    setCareContacts([]);
+    setAppointments([]);
+    setSharedNotes([]);
+    setPrivateNotes([]);
+    setLoadedFlags({ meds: false, events: false, vitals: false, appts: false });
+    setScannedPrefill(null);
+    setPrefillDoctorForAppt(null);
+    setJournalFocusRequest(null);
+    setScannerOpen(false);
+    setFamilyModalOpen(false);
+    setMenuOpen(false);
+    setConfirmSignOutOpen(false);
+  }, []);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setEmailVerified(Boolean(nextUser?.emailVerified));
-      setAuthReady(true);
-      if (nextUser && nextUser.emailVerified) {
-        ensureUserProfile(nextUser);
-      } else {
+      const prevUid = lastUidRef.current;
+      const nextUid = nextUser?.uid ?? null;
+      const accountChanged = prevUid !== nextUid;
+      lastUidRef.current = nextUid;
+
+      if (accountChanged) {
         setMemberships([]);
         setMembershipsLoaded(false);
         setPendingInvites([]);
         setActiveCircleId(null);
-        setCircle(null);
-        setSharedNotes([]);
-        setPrivateNotes([]);
+        setActiveTab('today');
+        resetCircleData();
+      }
+
+      setUser(nextUser);
+      setEmailVerified(Boolean(nextUser?.emailVerified));
+      setAuthReady(true);
+
+      if (nextUser && nextUser.emailVerified) {
+        ensureUserProfile(nextUser);
+      } else if (!accountChanged) {
+        setMemberships([]);
+        setMembershipsLoaded(false);
+        setPendingInvites([]);
+        setActiveCircleId(null);
+        resetCircleData();
       }
     });
     return unsub;
-  }, [ensureUserProfile]);
+  }, [ensureUserProfile, resetCircleData]);
 
   // Complete passwordless email sign-in link on redirect back into the app
   useEffect(() => {
@@ -368,12 +404,12 @@ export default function App() {
 
   // Listen to active Care Circle & all care subcollections after verifying server membership
   useEffect(() => {
+    resetCircleData();
     if (!authReady || !user || !emailVerified || !activeCircleId) return;
     const cid = activeCircleId;
     const uid = user.uid;
     let cancelled = false;
     const unsubscribers: Array<() => void> = [];
-    setLoadedFlags({ meds: false, events: false, vitals: false, appts: false });
 
     const verifyAndSubscribe = async () => {
       try {
@@ -545,7 +581,7 @@ export default function App() {
       cancelled = true;
       unsubscribers.forEach((unsub) => unsub());
     };
-  }, [authReady, user, activeCircleId]);
+  }, [authReady, user, emailVerified, activeCircleId, resetCircleData]);
 
   const currentRole = useMemo(() => {
     if (!user) return 'viewer' as const;
@@ -577,7 +613,13 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'invites')
     );
     return unsub;
-  }, [authReady, user, activeCircleId, currentRole]);
+  }, [authReady, user, emailVerified, activeCircleId, currentRole]);
+
+  const reminderScopeKey =
+    user && emailVerified && activeCircleId ? `${user.uid}:${activeCircleId}` : null;
+  const remindersEnabled = Boolean(
+    reminderScopeKey && circle && circle.id === activeCircleId && loadedFlags.appts
+  );
 
   const {
     permission: notificationPermission,
@@ -585,7 +627,10 @@ export default function App() {
     sendTestNotification,
     activeInAppAlert,
     dismissInAppAlert,
-  } = useAppointmentReminders(appointments, circle?.patientName || 'Mom');
+  } = useAppointmentReminders(appointments, circle?.patientName || 'Mom', {
+    scopeKey: reminderScopeKey,
+    enabled: remindersEnabled,
+  });
 
   const clearAuthMessages = () => {
     setAuthError(null);

@@ -86,6 +86,8 @@ interface MedFormState {
   instructions: string;
   pillAppearance: string;
   status: MedicationStatus;
+  startDate: string;
+  endDate: string;
 }
 
 interface NewDoctorPromptState {
@@ -109,7 +111,21 @@ const EMPTY_FORM: MedFormState = {
   instructions: '',
   pillAppearance: '',
   status: 'active',
+  startDate: '',
+  endDate: '',
 };
+
+function formatMedDate(value?: string): string {
+  if (!value) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return value.trim();
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(year, month - 1, day);
+  if (Number.isNaN(dt.getTime())) return value.trim();
+  return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
 
 export const MedicationsView: React.FC<MedicationsViewProps> = ({
   circleId,
@@ -227,6 +243,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
         instructions: scannedPrefill.instructions || '',
         pillAppearance: scannedPrefill.pillAppearance || '',
         status: 'active',
+        startDate: '',
+        endDate: '',
       });
       setExistingPhotoId(null);
       setExistingPhotoUrl(null);
@@ -337,6 +355,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
       instructions: med.instructions || '',
       pillAppearance: med.pillAppearance || '',
       status: med.status,
+      startDate: med.startDate || '',
+      endDate: med.endDate || '',
     });
     setExistingPhotoId(med.pillPhotoAttachmentId || null);
     setExistingPhotoUrl(null);
@@ -418,6 +438,13 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
 
     const cleanPrescriber = trimTo(form.prescriber, FIELD_LIMITS.prescriber);
     const cleanAppearance = trimTo(form.pillAppearance, FIELD_LIMITS.pillAppearance);
+    const cleanStartDate = trimTo(form.startDate, FIELD_LIMITS.medDate);
+    const cleanEndDate = trimTo(form.endDate, FIELD_LIMITS.medDate);
+
+    if (cleanStartDate && cleanEndDate && cleanEndDate < cleanStartDate) {
+      setError('End date cannot be before start date.');
+      return;
+    }
 
     setSaving(true);
     setError(null);
@@ -439,6 +466,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
     if (form.rxNumber.trim()) payload.rxNumber = trimTo(form.rxNumber, FIELD_LIMITS.rxNumber);
     if (form.instructions.trim()) payload.instructions = trimTo(form.instructions, FIELD_LIMITS.instructions);
     if (cleanAppearance) payload.pillAppearance = cleanAppearance;
+    if (cleanStartDate) payload.startDate = cleanStartDate;
+    if (cleanEndDate) payload.endDate = cleanEndDate;
 
     try {
       const batch = writeBatch(db);
@@ -472,6 +501,8 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
           rxNumber: trimTo(form.rxNumber, FIELD_LIMITS.rxNumber),
           instructions: trimTo(form.instructions, FIELD_LIMITS.instructions),
           pillAppearance: cleanAppearance,
+          startDate: cleanStartDate,
+          endDate: cleanEndDate,
         });
       } else {
         const ref = doc(collection(db, 'careCircles', circleId, 'medications'));
@@ -1007,6 +1038,19 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                         </dd>
                       </div>
                     )}
+                    {(med.startDate || med.endDate) && (
+                      <div className="sm:col-span-2 min-w-0">
+                        <dt className="text-slate-500">Dates</dt>
+                        <dd className="text-slate-700 mt-0.5 tabular-nums break-words">
+                          {[
+                            med.startDate ? `Started ${formatMedDate(med.startDate)}` : '',
+                            med.endDate ? `Ends ${formatMedDate(med.endDate)}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </dd>
+                      </div>
+                    )}
                     {(med.pharmacy || med.rxNumber) && (
                       <div className="sm:col-span-2 min-w-0">
                         <dt className="text-slate-500">Pharmacy / Rx</dt>
@@ -1300,6 +1344,37 @@ export const MedicationsView: React.FC<MedicationsViewProps> = ({
                     <option value="paused">Paused</option>
                     <option value="completed">Completed</option>
                   </select>
+                </div>
+                <div className="min-w-0">
+                  <label
+                    htmlFor="med-start-date"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    Start Date (Optional)
+                  </label>
+                  <input
+                    id="med-start-date"
+                    type="date"
+                    value={form.startDate}
+                    onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label
+                    htmlFor="med-end-date"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    End Date (Optional)
+                  </label>
+                  <input
+                    id="med-end-date"
+                    type="date"
+                    value={form.endDate}
+                    min={form.startDate || undefined}
+                    onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                  />
                 </div>
                 <div className="sm:col-span-2 min-w-0">
                   <label className="block text-xs font-medium text-slate-700 mb-1">

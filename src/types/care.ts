@@ -94,6 +94,8 @@ export interface Medication {
   pillAppearance?: string;
   pillPhotoAttachmentId?: string;
   status: MedicationStatus;
+  startDate?: string;
+  endDate?: string;
   createdBy: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -241,6 +243,7 @@ export const FIELD_LIMITS = {
   rxNumber: 60,
   instructions: 600,
   pillAppearance: 160,
+  medDate: 32,
   maxPillCount: 5000,
   maxRefillThreshold: 500,
   eventTitle: 140,

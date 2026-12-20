@@ -136,7 +136,7 @@ service cloud.firestore {
           'name', 'dosage', 'frequency', 'scheduleTimes', 'prescriber',
           'purpose', 'pillCount', 'refillThreshold', 'pharmacy', 'rxNumber',
           'instructions', 'pillAppearance', 'pillPhotoAttachmentId',
-          'status', 'createdBy', 'createdAt', 'updatedAt'
+          'status', 'startDate', 'endDate', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.dosage is string && data.dosage.size() >= 1 && data.dosage.size() <= 80
@@ -153,6 +153,8 @@ service cloud.firestore {
         && (!('pillAppearance' in data) || (data.pillAppearance is string && data.pillAppearance.size() <= 160))
         && (!('pillPhotoAttachmentId' in data) || (data.pillPhotoAttachmentId is string && isValidId(data.pillPhotoAttachmentId)))
         && data.status is string && data.status in ['active', 'paused', 'completed']
+        && (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 32))
+        && (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 32))
         && data.createdBy is string && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -536,7 +538,7 @@ service cloud.firestore {
               'name', 'dosage', 'frequency', 'scheduleTimes', 'prescriber',
               'purpose', 'pillCount', 'refillThreshold', 'pharmacy', 'rxNumber',
               'instructions', 'pillAppearance', 'pillPhotoAttachmentId',
-              'status', 'updatedAt'
+              'status', 'startDate', 'endDate', 'updatedAt'
             ])
             || incoming().diff(existing()).affectedKeys().hasOnly(['pillCount', 'updatedAt'])
           );
