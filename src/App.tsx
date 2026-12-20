@@ -177,6 +177,7 @@ export default function App() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [familyModalOpen, setFamilyModalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
   const [scannedPrefill, setScannedPrefill] = useState<ScannedBottleResult | null>(null);
   const [prefillDoctorForAppt, setPrefillDoctorForAppt] = useState<CareContact | null>(null);
   const [seedingSampleData, setSeedingSampleData] = useState(false);
@@ -287,13 +288,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !confirmSignOutOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setConfirmSignOutOpen(false);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [menuOpen]);
+  }, [menuOpen, confirmSignOutOpen]);
 
   // Sync per-user, per-circle dismissal of the sample data prompt
   useEffect(() => {
@@ -1262,7 +1266,7 @@ export default function App() {
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
-                  handleSignOut();
+                  setConfirmSignOutOpen(true);
                 }}
                 className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-rose-700 hover:bg-rose-50 transition-colors min-h-[44px]"
               >
@@ -1507,6 +1511,67 @@ export default function App() {
           members={members}
           invites={circleInvites}
         />
+      )}
+
+      {/* Confirm Sign Out Modal */}
+      {confirmSignOutOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px] no-print"
+          role="presentation"
+          onClick={() => setConfirmSignOutOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setConfirmSignOutOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-signout-title"
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-rose-50 p-2.5 text-rose-600 shrink-0">
+                <LogOut className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h2
+                  id="confirm-signout-title"
+                  className="text-base font-bold text-slate-900"
+                >
+                  Sign out of KinCare?
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  You&apos;ll need to sign back in on this device to access{' '}
+                  <span className="font-medium text-slate-800">
+                    {circle?.patientName || 'this care plan'}
+                  </span>
+                  .
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmSignOutOpen(false)}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors min-h-[44px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmSignOutOpen(false);
+                  handleSignOut();
+                }}
+                className="flex-1 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-700 transition-colors min-h-[44px]"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <OfflineIndicator />
