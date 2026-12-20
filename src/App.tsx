@@ -36,6 +36,7 @@ import {
   Pill,
   ShieldAlert,
   Stethoscope,
+  Type,
   Users,
   X,
 } from 'lucide-react';
@@ -76,6 +77,12 @@ import { FamilyCircleModal } from './components/FamilyCircleModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { useAppointmentReminders } from './hooks/useAppointmentReminders';
 import { seedSampleCircleData } from './lib/sampleData';
+import {
+  readDisplayPrefs,
+  saveDisplayPrefs,
+  type DisplayPrefs,
+  type TextSize,
+} from './lib/displayPrefs';
 
 type ActiveTab =
   | 'today'
@@ -134,7 +141,16 @@ export default function App() {
   const [resendingVerification, setResendingVerification] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [displayPrefs, setDisplayPrefs] = useState<DisplayPrefs>(() => readDisplayPrefs());
   const emailLinkCheckedRef = useRef(false);
+
+  const updateDisplayPrefs = (patch: Partial<DisplayPrefs>) => {
+    setDisplayPrefs((prev) => {
+      const next: DisplayPrefs = { ...prev, ...patch };
+      saveDisplayPrefs(next);
+      return next;
+    });
+  };
 
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
   const [membershipsLoaded, setMembershipsLoaded] = useState(false);
@@ -985,10 +1001,13 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-[100dvh] bg-slate-50 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-12">
+    <div
+      data-app-shell
+      className="min-h-[100dvh] bg-slate-50 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] md:pb-12"
+    >
       {/* Desktop & Mobile Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-14 md:min-h-16 py-1.5 flex items-center justify-between gap-4 md:gap-8">
           <button
             type="button"
             onClick={() => setActiveTab('today')}
@@ -997,7 +1016,7 @@ export default function App() {
             KinCare
           </button>
 
-          <nav className="hidden md:flex items-center gap-6">
+          <nav data-desktop-nav className="hidden md:flex items-center gap-6">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -1020,6 +1039,7 @@ export default function App() {
           <div className="relative flex items-center shrink-0">
             <button
               type="button"
+              data-menu-trigger
               onClick={() => setMenuOpen((prev) => !prev)}
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={menuOpen}
@@ -1047,7 +1067,7 @@ export default function App() {
           <div
             role="menu"
             aria-label="Care Circle Menu"
-            className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px)+0.5rem)] md:top-[4.5rem] right-3 sm:right-6 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 overflow-hidden no-print"
+            className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px)+0.5rem)] md:top-[4.5rem] right-3 sm:right-6 z-40 w-[min(20rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-5rem-env(safe-area-inset-top,0px))] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 no-print"
           >
             {/* Care Circle Summary */}
             <div className="px-4 py-3.5 bg-slate-50 border-b border-slate-200 space-y-1.5">
@@ -1158,6 +1178,81 @@ export default function App() {
               <div className="px-1 pt-1 empty:hidden">
                 <PWAInstallButton compact />
               </div>
+            </div>
+
+            {/* Display & Text Size */}
+            <div className="px-3.5 py-3 border-t border-slate-200 space-y-2.5 bg-slate-50/60">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                <Type className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                <span>Text &amp; Button Size</span>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Text size"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/70 p-1"
+              >
+                {(
+                  [
+                    { id: 'standard', symbol: 'A', label: 'Default', symbolClass: 'text-sm' },
+                    { id: 'large', symbol: 'A+', label: 'Large', symbolClass: 'text-base' },
+                    { id: 'xlarge', symbol: 'A++', label: 'XL', symbolClass: 'text-base' },
+                  ] as { id: TextSize; symbol: string; label: string; symbolClass: string }[]
+                ).map((opt) => {
+                  const selected = displayPrefs.textSize === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-size-control
+                      aria-pressed={selected}
+                      onClick={() => updateDisplayPrefs({ textSize: opt.id })}
+                      className={`flex flex-col items-center justify-center rounded-lg py-1.5 px-1 transition-colors min-h-[44px] ${
+                        selected
+                          ? 'bg-white text-teal-800 shadow-xs font-semibold'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className={`${opt.symbolClass} leading-none font-bold`}>
+                        {opt.symbol}
+                      </span>
+                      <span className="text-[11px] leading-tight mt-0.5">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                data-size-control
+                aria-checked={displayPrefs.largeControls}
+                onClick={() =>
+                  updateDisplayPrefs({ largeControls: !displayPrefs.largeControls })
+                }
+                className="w-full flex items-center justify-between gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-slate-100/80 transition-colors min-h-[44px]"
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-slate-800 leading-tight">
+                    Larger buttons &amp; menu
+                  </span>
+                  <span className="block text-[11px] text-slate-500 leading-tight mt-0.5">
+                    Bigger tap targets
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    displayPrefs.largeControls ? 'bg-teal-700' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                      displayPrefs.largeControls ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
+              </button>
             </div>
 
             {/* Sign Out */}
@@ -1356,6 +1451,7 @@ export default function App() {
 
       {/* Mobile Bottom Thumb-Zone Navigation (same in PWA & mobile web browsers) */}
       <nav
+        data-mobile-nav
         aria-label="Mobile Navigation"
         className="md:hidden fixed bottom-0 inset-x-0 w-full z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] grid grid-cols-5 items-stretch gap-0.5 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] no-print"
       >
@@ -1372,7 +1468,10 @@ export default function App() {
               }`}
             >
               <Icon className={`w-5 h-5 shrink-0 ${active ? '' : item.inactiveIconClass}`} />
-              <span className="text-[9.5px] sm:text-[10px] leading-tight tracking-tight mt-0.5 whitespace-nowrap max-w-full truncate">
+              <span
+                data-mobile-nav-label
+                className="text-[9.5px] sm:text-[10px] leading-tight tracking-tight mt-0.5 whitespace-nowrap max-w-full truncate"
+              >
                 {item.mobileLabel}
               </span>
             </button>

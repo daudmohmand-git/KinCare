@@ -28,11 +28,104 @@
   }
 }
 
+/* Accessibility: user-selectable font scaling (scales Tailwind rem typography & spacing) */
+html[data-text-size="large"] {
+  font-size: 112.5%;
+}
+
+html[data-text-size="xlarge"] {
+  font-size: 125%;
+}
+
+html[data-text-size="large"] [data-mobile-nav-label] {
+  font-size: 11px;
+}
+
+html[data-text-size="xlarge"] [data-mobile-nav-label] {
+  font-size: 12px;
+}
+
+html[data-text-size="large"] [data-mobile-nav] button {
+  min-height: 54px;
+}
+
+html[data-text-size="xlarge"] [data-mobile-nav] button {
+  min-height: 60px;
+}
+
+/* Accessibility: independent toggle for larger buttons, inputs, and menu tap targets */
+html[data-large-controls="true"] [data-mobile-nav] button {
+  min-height: 58px;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+html[data-large-controls="true"] [data-mobile-nav] svg {
+  width: 1.45rem;
+  height: 1.45rem;
+}
+
+html[data-large-controls="true"] [data-mobile-nav-label] {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+html[data-text-size="xlarge"][data-large-controls="true"] [data-mobile-nav-label] {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+html[data-large-controls="true"] [role="menuitem"] {
+  min-height: 54px;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+  font-size: 1.05rem;
+}
+
+html[data-large-controls="true"] [data-desktop-nav] button {
+  min-height: 46px;
+  font-size: 1rem;
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+html[data-large-controls="true"] [data-menu-trigger] {
+  min-height: 48px;
+  min-width: 48px;
+}
+
+html[data-large-controls="true"] main button.rounded-xl:not([data-size-control]),
+html[data-large-controls="true"] [role="dialog"] button.rounded-xl:not([data-size-control]) {
+  min-height: 52px;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+html[data-large-controls="true"] main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html[data-large-controls="true"] main select,
+html[data-large-controls="true"] main textarea,
+html[data-large-controls="true"] [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html[data-large-controls="true"] [role="dialog"] select,
+html[data-large-controls="true"] [role="dialog"] textarea {
+  min-height: 52px;
+}
+
+@media (max-width: 767px) {
+  html[data-large-controls="true"] [data-app-shell] {
+    padding-bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
 
 @media print {
+  html[data-text-size],
+  html[data-large-controls] {
+    font-size: 100% !important;
+  }
+
   header,
   nav,
   .no-print {
