@@ -3,14 +3,17 @@ import {
   createUserWithEmailAndPassword,
   isSignInWithEmailLink,
   onAuthStateChanged,
+  RecaptchaVerifier,
   sendEmailVerification,
   sendPasswordResetEmail,
   sendSignInLinkToEmail,
   signInWithEmailAndPassword,
   signInWithEmailLink,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
   updateProfile,
+  type ConfirmationResult,
   type User,
 } from 'firebase/auth';
 import {
@@ -34,6 +37,7 @@ import {
   Menu,
   NotebookPen,
   Pill,
+  Plus,
   ShieldAlert,
   Stethoscope,
   Type,
@@ -49,7 +53,9 @@ import {
 } from './lib/firebase';
 import {
   FIELD_LIMITS,
+  formatPhoneDisplay,
   isDoctorContact,
+  normalizePhoneToE164,
   trimTo,
   type Appointment,
   type CareCircle,
@@ -64,7 +70,12 @@ import {
   type UserMembership,
   type VitalReading,
 } from './types/care';
-import { AuthScreen, CircleOnboarding, VerifyEmailScreen } from './components/AuthGate';
+import {
+  AccessRestrictedScreen,
+  AuthScreen,
+  CircleOnboarding,
+  VerifyEmailScreen,
+} from './components/AuthGate';
 import { BottleScannerModal } from './components/BottleScannerModal';
 import { TodayDashboardView } from './components/TodayDashboardView';
 import { MedicationsView } from './components/MedicationsView';
@@ -77,6 +88,11 @@ import { FamilyCircleModal } from './components/FamilyCircleModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { useAppointmentReminders } from './hooks/useAppointmentReminders';
 import { seedSampleCircleData } from './lib/sampleData';
+import {
+  checkIsApprovedFamily,
+  isAppOwnerUser,
+  type ApprovedFamilyEntry,
+} from './lib/allowlist';
 import {
   readDisplayPrefs,
   saveDisplayPrefs,
@@ -102,9 +118,22 @@ function formatAuthError(err: unknown, fallback: string): string {
       : '';
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'This email sign-in method is not enabled yet. Turn on Email/Password and Email link in Firebase Console → Authentication → Sign-in method.';
+      return 'This sign-in method is not enabled yet. Check Firebase Console → Authentication → Sign-in method.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
+    case 'auth/invalid-phone-number':
+      return 'Please enter a valid US mobile number (10 digits, e.g. 714-555-1234).';
+    case 'auth/invalid-verification-code':
+      return 'That 6-digit code does not match. Double-check the text message and try again.';
+    case 'auth/code-expired':
+    case 'auth/session-expired':
+      return 'That verification code expired. Tap "Resend code" to get a new one.';
+    case 'auth/captcha-check-failed':
+      return 'Security verification failed. Refresh the page and try sending the code again.';
+    case 'auth/quota-exceeded':
+      return 'Too many text codes requested recently. Please wait a bit and try again.';
+    case 'auth/missing-phone-number':
+      return 'Please enter your mobile phone number.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
@@ -137,12 +166,17 @@ export default function App() {
   const [emailLinkSentTo, setEmailLinkSentTo] = useState<string | null>(null);
   const [needsEmailForLink, setNeedsEmailForLink] = useState(false);
   const [completingEmailLink, setCompletingEmailLink] = useState(false);
+  const [sendingPhoneCode, setSendingPhoneCode] = useState(false);
+  const [phoneCodeSentTo, setPhoneCodeSentTo] = useState<string | null>(null);
+  const [verifyingPhoneCode, setVerifyingPhoneCode] = useState(false);
   const [checkingVerification, setCheckingVerification] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [displayPrefs, setDisplayPrefs] = useState<DisplayPrefs>(() => readDisplayPrefs());
   const emailLinkCheckedRef = useRef(false);
+  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
+  const confirmationResultRef = useRef<ConfirmationResult | null>(null);
 
   const updateDisplayPrefs = (patch: Partial<DisplayPrefs>) => {
     setDisplayPrefs((prev) => {
@@ -156,6 +190,11 @@ export default function App() {
   const [membershipsLoaded, setMembershipsLoaded] = useState(false);
   const [pendingInvites, setPendingInvites] = useState<CircleInvite[]>([]);
   const [activeCircleId, setActiveCircleId] = useState<string | null>(null);
+  const [isApprovedFamily, setIsApprovedFamily] = useState(false);
+  const [approvedChecked, setApprovedChecked] = useState(false);
+  const [checkingAccess, setCheckingAccess] = useState(false);
+  const [approvedFamilyList, setApprovedFamilyList] = useState<ApprovedFamilyEntry[]>([]);
+  const [showOnboardingOverlay, setShowOnboardingOverlay] = useState(false);
 
   const [circle, setCircle] = useState<CareCircle | null>(null);
   const [members, setMembers] = useState<CircleMember[]>([]);
@@ -190,13 +229,38 @@ export default function App() {
     appts: false,
   });
 
+  const clearRecaptcha = useCallback(() => {
+    if (recaptchaRef.current) {
+      try {
+        recaptchaRef.current.clear();
+      } catch {
+        // ignore errors if container already unmounted
+      }
+      recaptchaRef.current = null;
+    }
+    const container = document.getElementById('kincare-recaptcha-container');
+    if (container) {
+      container.replaceChildren();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearRecaptcha();
+    };
+  }, [clearRecaptcha]);
+
   // Sync user profile & PII doc once per sign-in
   const ensureUserProfile = useCallback(async (u: User) => {
     const displayName = trimTo(
-      u.displayName || u.email?.split('@')[0] || 'Family Caregiver',
+      u.displayName ||
+        u.email?.split('@')[0] ||
+        formatPhoneDisplay(u.phoneNumber || '') ||
+        'Family Caregiver',
       FIELD_LIMITS.displayName
     );
     const email = trimTo((u.email || '').toLowerCase(), FIELD_LIMITS.email);
+    const phoneNumber = u.phoneNumber ? normalizePhoneToE164(u.phoneNumber) : null;
 
     try {
       const userRef = doc(db, 'users', u.uid);
@@ -210,15 +274,17 @@ export default function App() {
         });
       }
 
-      if (email) {
+      if (email || phoneNumber) {
         const privateRef = doc(db, 'users', u.uid, 'private', 'info');
         const privateSnap = await getDoc(privateRef);
         if (!privateSnap.exists()) {
-          await setDoc(privateRef, {
+          const payload: Record<string, unknown> = {
             uid: u.uid,
-            email,
             updatedAt: serverTimestamp(),
-          });
+          };
+          if (email) payload.email = email;
+          if (phoneNumber) payload.phoneNumber = phoneNumber;
+          await setDoc(privateRef, payload);
         }
       }
     } catch (err) {
@@ -261,26 +327,104 @@ export default function App() {
         setMembershipsLoaded(false);
         setPendingInvites([]);
         setActiveCircleId(null);
+        setIsApprovedFamily(false);
+        setApprovedChecked(false);
+        setApprovedFamilyList([]);
+        setShowOnboardingOverlay(false);
         setActiveTab('today');
         resetCircleData();
       }
 
+      const isVerified = Boolean(nextUser?.emailVerified || nextUser?.phoneNumber);
       setUser(nextUser);
-      setEmailVerified(Boolean(nextUser?.emailVerified));
+      setEmailVerified(isVerified);
       setAuthReady(true);
 
-      if (nextUser && nextUser.emailVerified) {
-        ensureUserProfile(nextUser);
-      } else if (!accountChanged) {
-        setMemberships([]);
-        setMembershipsLoaded(false);
-        setPendingInvites([]);
-        setActiveCircleId(null);
-        resetCircleData();
+      if (nextUser) {
+        confirmationResultRef.current = null;
+        setPhoneCodeSentTo(null);
+        clearRecaptcha();
+      }
+
+      if (!nextUser || !isVerified) {
+        if (!accountChanged) {
+          setMemberships([]);
+          setMembershipsLoaded(false);
+          setPendingInvites([]);
+          setActiveCircleId(null);
+          setIsApprovedFamily(false);
+          setApprovedChecked(false);
+          setApprovedFamilyList([]);
+          setShowOnboardingOverlay(false);
+          resetCircleData();
+        }
       }
     });
     return unsub;
-  }, [ensureUserProfile, resetCircleData]);
+  }, [resetCircleData, clearRecaptcha]);
+
+  const refreshApprovalStatus = useCallback(async (u: User) => {
+    setCheckingAccess(true);
+    try {
+      const ok = await checkIsApprovedFamily(u);
+      setIsApprovedFamily(ok);
+    } finally {
+      setApprovedChecked(true);
+      setCheckingAccess(false);
+    }
+  }, []);
+
+  // Check whether verified user is owner or in /approvedFamily
+  useEffect(() => {
+    if (!authReady || !user || !emailVerified) return;
+    let cancelled = false;
+    setApprovedChecked(false);
+    checkIsApprovedFamily(user).then((ok) => {
+      if (cancelled) return;
+      setIsApprovedFamily(ok);
+      setApprovedChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, emailVerified]);
+
+  // Only sync user profile/private PII doc for approved family, active members, or invited users
+  useEffect(() => {
+    if (!authReady || !user || !emailVerified) return;
+    if (isApprovedFamily || memberships.length > 0 || pendingInvites.length > 0) {
+      ensureUserProfile(user);
+    }
+  }, [
+    authReady,
+    user,
+    emailVerified,
+    isApprovedFamily,
+    memberships.length,
+    pendingInvites.length,
+    ensureUserProfile,
+  ]);
+
+  // Owner-only live subscription to /approvedFamily allowlist
+  useEffect(() => {
+    if (!authReady || !user || !isAppOwnerUser(user)) {
+      setApprovedFamilyList([]);
+      return;
+    }
+    const unsub = onSnapshot(
+      query(collection(db, 'approvedFamily'), limit(100)),
+      (snap) => {
+        const rows: ApprovedFamilyEntry[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ApprovedFamilyEntry, 'id'>),
+        }));
+        rows.sort((a, b) => a.value.localeCompare(b.value));
+        setApprovedFamilyList(rows);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'approvedFamily')
+    );
+    return unsub;
+  }, [authReady, user, emailVerified]);
 
   // Complete passwordless email sign-in link on redirect back into the app
   useEffect(() => {
@@ -374,31 +518,63 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, membershipsPath)
     );
 
-    let unsubInvites = () => {};
+    let emailInvites: CircleInvite[] = [];
+    let phoneInvites: CircleInvite[] = [];
+    const emitMergedInvites = () => {
+      const seen = new Set<string>();
+      const merged: CircleInvite[] = [];
+      for (const inv of [...emailInvites, ...phoneInvites]) {
+        if (inv.status === 'pending' && !seen.has(inv.id)) {
+          seen.add(inv.id);
+          merged.push(inv);
+        }
+      }
+      setPendingInvites(merged);
+    };
+
+    let unsubEmailInvites = () => {};
     if (userEmail && user.emailVerified) {
-      const invitesPath = 'invites';
-      unsubInvites = onSnapshot(
+      unsubEmailInvites = onSnapshot(
         query(
           collection(db, 'invites'),
           where('invitedEmail', '==', userEmail),
           limit(20)
         ),
         (snap) => {
-          const rows: CircleInvite[] = snap.docs
-            .map((d) => ({
-              id: d.id,
-              ...(d.data() as Omit<CircleInvite, 'id'>),
-            }))
-            .filter((i) => i.status === 'pending');
-          setPendingInvites(rows);
+          emailInvites = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<CircleInvite, 'id'>),
+          }));
+          emitMergedInvites();
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, invitesPath)
+        (err) => handleFirestoreError(err, OperationType.LIST, 'invites')
+      );
+    }
+
+    const userPhone = user.phoneNumber ? normalizePhoneToE164(user.phoneNumber) : null;
+    let unsubPhoneInvites = () => {};
+    if (userPhone) {
+      unsubPhoneInvites = onSnapshot(
+        query(
+          collection(db, 'invites'),
+          where('invitedPhone', '==', userPhone),
+          limit(20)
+        ),
+        (snap) => {
+          phoneInvites = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<CircleInvite, 'id'>),
+          }));
+          emitMergedInvites();
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'invites')
       );
     }
 
     return () => {
       unsubMemberships();
-      unsubInvites();
+      unsubEmailInvites();
+      unsubPhoneInvites();
     };
   }, [authReady, user, emailVerified]);
 
@@ -593,7 +769,7 @@ export default function App() {
 
   // Listen to circle invites created by this admin
   useEffect(() => {
-    if (!authReady || !user || !user.emailVerified || !activeCircleId || currentRole !== 'admin') {
+    if (!authReady || !user || !emailVerified || !activeCircleId || currentRole !== 'admin') {
       setCircleInvites([]);
       return;
     }
@@ -838,6 +1014,83 @@ export default function App() {
     }
   };
 
+  const handleSendPhoneCode = async (rawPhone: string): Promise<boolean> => {
+    const e164 = normalizePhoneToE164(rawPhone);
+    if (!e164) {
+      setAuthError('Please enter a valid US mobile number (10 digits, e.g. 714-555-1234).');
+      return false;
+    }
+
+    setSendingPhoneCode(true);
+    clearAuthMessages();
+    try {
+      clearRecaptcha();
+      const container = document.getElementById('kincare-recaptcha-container');
+      if (!container) {
+        setAuthError('Security check is still loading. Please try again.');
+        return false;
+      }
+      const verifier = new RecaptchaVerifier(auth, 'kincare-recaptcha-container', {
+        size: 'invisible',
+      });
+      recaptchaRef.current = verifier;
+      const result = await signInWithPhoneNumber(auth, e164, verifier);
+      confirmationResultRef.current = result;
+      setPhoneCodeSentTo(e164);
+      setAuthNotice(`We texted a 6-digit code to ${formatPhoneDisplay(e164)}.`);
+      return true;
+    } catch (err) {
+      clearRecaptcha();
+      confirmationResultRef.current = null;
+      setAuthError(formatAuthError(err, 'Could not send verification text message.'));
+      return false;
+    } finally {
+      setSendingPhoneCode(false);
+    }
+  };
+
+  const handleVerifyPhoneCode = async (rawCode: string) => {
+    const cleanCode = rawCode.replace(/\D/g, '');
+    if (cleanCode.length !== 6) {
+      setAuthError('Please enter the 6-digit code from your text message.');
+      return;
+    }
+    const confirmation = confirmationResultRef.current;
+    if (!confirmation) {
+      setPhoneCodeSentTo(null);
+      setAuthError('Your code session expired. Please request a new 6-digit code.');
+      return;
+    }
+
+    setVerifyingPhoneCode(true);
+    clearAuthMessages();
+    try {
+      await confirmation.confirm(cleanCode);
+      confirmationResultRef.current = null;
+      setPhoneCodeSentTo(null);
+      clearRecaptcha();
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/code-expired' || code === 'auth/session-expired') {
+        confirmationResultRef.current = null;
+        clearRecaptcha();
+      }
+      setAuthError(formatAuthError(err, 'Could not verify that code. Try again or resend.'));
+    } finally {
+      setVerifyingPhoneCode(false);
+    }
+  };
+
+  const handleResetPhoneCode = () => {
+    confirmationResultRef.current = null;
+    setPhoneCodeSentTo(null);
+    clearRecaptcha();
+    clearAuthMessages();
+  };
+
   const handleCheckEmailVerified = async () => {
     if (!auth.currentUser) return;
     setCheckingVerification(true);
@@ -914,6 +1167,12 @@ export default function App() {
           needsEmailForLink={needsEmailForLink}
           onCompleteEmailLink={handleCompleteEmailLink}
           onCancelEmailLink={handleCancelEmailLinkPrompt}
+          onSendPhoneCode={handleSendPhoneCode}
+          sendingPhoneCode={sendingPhoneCode}
+          phoneCodeSentTo={phoneCodeSentTo}
+          onVerifyPhoneCode={handleVerifyPhoneCode}
+          verifyingPhoneCode={verifyingPhoneCode}
+          onResetPhoneCode={handleResetPhoneCode}
         />
         <OfflineIndicator />
       </>
@@ -938,22 +1197,47 @@ export default function App() {
     );
   }
 
-  if (!membershipsLoaded) {
+  if (!membershipsLoaded || !approvedChecked) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <p className="text-sm font-medium text-slate-500">Loading family care circles...</p>
+        <p className="text-sm font-medium text-slate-500">Checking family access...</p>
       </div>
     );
   }
 
-  if (!activeCircleId || memberships.length === 0) {
+  const isAppOwner = isAppOwnerUser(user);
+
+  if (memberships.length === 0 && pendingInvites.length === 0 && !isApprovedFamily) {
+    return (
+      <>
+        <AccessRestrictedScreen
+          identityLabel={user.email || formatPhoneDisplay(user.phoneNumber || '') || 'your account'}
+          checking={checkingAccess}
+          onRecheck={() => refreshApprovalStatus(user)}
+          onSignOut={handleSignOut}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  if (!activeCircleId || memberships.length === 0 || showOnboardingOverlay) {
     return (
       <>
         <CircleOnboarding
           user={user}
           pendingInvites={pendingInvites}
+          canCreateCircle={isApprovedFamily}
+          onBackToApp={
+            memberships.length > 0 && activeCircleId
+              ? () => setShowOnboardingOverlay(false)
+              : undefined
+          }
           onSignOut={handleSignOut}
-          onCircleReady={(cid) => setActiveCircleId(cid)}
+          onCircleReady={(cid) => {
+            setShowOnboardingOverlay(false);
+            setActiveCircleId(cid);
+          }}
         />
         <OfflineIndicator />
       </>
@@ -963,7 +1247,10 @@ export default function App() {
   const isAdmin = currentRole === 'admin';
   const canEdit = currentRole === 'admin' || currentRole === 'caregiver';
   const currentDisplayName =
-    user.displayName || user.email?.split('@')[0] || 'Family Caregiver';
+    user.displayName ||
+    user.email?.split('@')[0] ||
+    formatPhoneDisplay(user.phoneNumber || '') ||
+    'Family Caregiver';
   const isCircleEmpty =
     loadedFlags.meds &&
     loadedFlags.events &&
@@ -1209,6 +1496,21 @@ export default function App() {
                 <span className="text-xs text-slate-500 tabular-nums">{members.length}</span>
               </button>
 
+              {isApprovedFamily && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setShowOnboardingOverlay(true);
+                  }}
+                  className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors min-h-[44px]"
+                >
+                  <Plus className="w-4 h-4 text-teal-700 shrink-0" />
+                  <span>New Circle</span>
+                </button>
+              )}
+
               {showSampleDataAction && (
                 <button
                   type="button"
@@ -1329,7 +1631,7 @@ export default function App() {
           <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-teal-900">
             <span>
               You have {pendingInvites.length} pending family Care Circle invitation(s) for{' '}
-              {user.email}.
+              {user.email || formatPhoneDisplay(user.phoneNumber || '')}.
             </span>
             <button
               type="button"
@@ -1555,6 +1857,8 @@ export default function App() {
           currentRole={currentRole}
           members={members}
           invites={circleInvites}
+          isAppOwner={isAppOwner}
+          approvedFamily={approvedFamilyList}
         />
       )}
 

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Camera, Loader2, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import type { ScannedAppointmentCardResult } from '../types/care';
+import { getAuthHeaders } from '../lib/allowlist';
 
 interface AppointmentCardScannerModalProps {
   open: boolean;
@@ -135,9 +136,10 @@ export const AppointmentCardScannerModal: React.FC<AppointmentCardScannerModalPr
     }
 
     try {
+      const headers = await getAuthHeaders();
       const response = await fetch('/api/scan-appointment-card', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           images,
           referenceDate: localTodayYmd(),

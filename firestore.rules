@@ -23,8 +23,54 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function hasVerifiedEmail() {
+      return isSignedIn()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3;
+    }
+
+    function hasVerifiedPhone() {
+      return isSignedIn()
+        && ('phone_number' in request.auth.token)
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number.size() >= 8;
+    }
+
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return hasVerifiedEmail() || hasVerifiedPhone();
+    }
+
+    function isAppOwner() {
+      return hasVerifiedEmail() && request.auth.token.email.lower() == 'daud@mohmand.com';
+    }
+
+    function approvedEmailId() {
+      return hashing.sha256(('email:' + request.auth.token.email.lower()).utf8()).toHexString().lower();
+    }
+
+    function approvedPhoneId() {
+      return hashing.sha256(('phone:' + request.auth.token.phone_number).utf8()).toHexString().lower();
+    }
+
+    function isApprovedFamily() {
+      return isAppOwner()
+        || (hasVerifiedEmail() && exists(/databases/$(database)/documents/approvedFamily/$(approvedEmailId())))
+        || (hasVerifiedPhone() && exists(/databases/$(database)/documents/approvedFamily/$(approvedPhoneId())));
+    }
+
+    function inviteMatchesAuth(data) {
+      return (
+        hasVerifiedEmail()
+        && ('invitedEmail' in data)
+        && data.invitedEmail == request.auth.token.email.lower()
+      ) || (
+        hasVerifiedPhone()
+        && ('invitedPhone' in data)
+        && data.invitedPhone == request.auth.token.phone_number
+      );
     }
 
     function isOwner(userId) {
@@ -62,10 +108,12 @@ service cloud.firestore {
     }
 
     function isValidUserPrivateInfo(data, userId) {
-      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phoneNumber', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('email' in data) || (data.email is string && data.email.size() >= 3 && data.email.size() <= 200))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() >= 8 && data.phoneNumber.size() <= 32 && data.phoneNumber.matches('^\\+[0-9]{7,15}$')))
+        && (('email' in data) || ('phoneNumber' in data))
         && data.updatedAt is timestamp;
     }
 
@@ -116,18 +164,46 @@ service cloud.firestore {
     }
 
     function isValidCircleInvite(data) {
-      return data.keys().hasAll(['circleId', 'circleName', 'patientName', 'invitedEmail', 'role', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['circleId', 'circleName', 'patientName', 'invitedEmail', 'role', 'status', 'createdBy', 'acceptedBy', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['circleId', 'circleName', 'patientName', 'role', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['circleId', 'circleName', 'patientName', 'invitedEmail', 'invitedPhone', 'role', 'status', 'createdBy', 'acceptedBy', 'createdAt', 'updatedAt'])
         && data.circleId is string && isValidId(data.circleId)
         && data.circleName is string && data.circleName.size() >= 1 && data.circleName.size() <= 100
         && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 100
-        && data.invitedEmail is string && data.invitedEmail.size() >= 3 && data.invitedEmail.size() <= 200
+        && (!('invitedEmail' in data) || (data.invitedEmail is string && data.invitedEmail.size() >= 3 && data.invitedEmail.size() <= 200))
+        && (!('invitedPhone' in data) || (data.invitedPhone is string && data.invitedPhone.size() >= 8 && data.invitedPhone.size() <= 32 && data.invitedPhone.matches('^\\+[0-9]{7,15}$')))
+        && (('invitedEmail' in data) || ('invitedPhone' in data))
         && data.role is string && data.role in ['caregiver', 'viewer']
         && data.status is string && data.status in ['pending', 'accepted', 'revoked']
         && data.createdBy is string && isValidId(data.createdBy)
         && (!('acceptedBy' in data) || (data.acceptedBy is string && isValidId(data.acceptedBy)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidApprovedFamily(data, entryId) {
+      return data.keys().hasAll(['kind', 'value', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['kind', 'value', 'note', 'addedBy', 'createdAt'])
+        && data.kind is string && data.kind in ['email', 'phone']
+        && data.value is string
+        && (
+          (
+            data.kind == 'email'
+            && data.value == data.value.lower()
+            && data.value.size() >= 3
+            && data.value.size() <= 200
+            && entryId == hashing.sha256(('email:' + data.value).utf8()).toHexString().lower()
+          )
+          || (
+            data.kind == 'phone'
+            && data.value.size() >= 8
+            && data.value.size() <= 32
+            && data.value.matches('^\\+[0-9]{7,15}$')
+            && entryId == hashing.sha256(('phone:' + data.value).utf8()).toHexString().lower()
+          )
+        )
+        && (!('note' in data) || (data.note is string && data.note.size() <= 80))
+        && data.addedBy is string && isValidId(data.addedBy)
+        && data.createdAt is timestamp;
     }
 
     function isValidMedication(data) {
@@ -313,7 +389,7 @@ service cloud.firestore {
           && isValidId(userId)
           && isOwner(userId)
           && isValidUserPrivateInfo(incoming(), userId)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phoneNumber', 'updatedAt'])
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time;
         allow delete: if false;
@@ -385,17 +461,36 @@ service cloud.firestore {
       }
     }
 
+    // Approved Family Allowlist (Owner-managed; callers may only check their own hashed ID)
+    match /approvedFamily/{entryId} {
+      allow get: if isValidId(entryId)
+        && (
+          isAppOwner()
+          || (hasVerifiedEmail() && entryId == approvedEmailId())
+          || (hasVerifiedPhone() && entryId == approvedPhoneId())
+        );
+      allow list: if isAppOwner();
+      allow create: if isAppOwner()
+        && isValidId(entryId)
+        && isValidApprovedFamily(incoming(), entryId)
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAppOwner() && isValidId(entryId);
+    }
+
     // Invites Collection
     match /invites/{inviteId} {
       allow get: if isVerifiedUser()
         && isValidId(inviteId)
         && (
-          existing().invitedEmail == request.auth.token.email.lower()
+          inviteMatchesAuth(existing())
           || isCircleAdmin(existing().circleId)
         );
       allow list: if isVerifiedUser()
         && (
-          resource.data.invitedEmail == request.auth.token.email.lower()
+          (hasVerifiedEmail() && resource.data.invitedEmail == request.auth.token.email.lower())
+          || (hasVerifiedPhone() && resource.data.invitedPhone == request.auth.token.phone_number)
           || resource.data.createdBy == request.auth.uid
         );
       allow create: if isVerifiedUser()
@@ -412,7 +507,8 @@ service cloud.firestore {
         && incoming().circleId == existing().circleId
         && incoming().circleName == existing().circleName
         && incoming().patientName == existing().patientName
-        && incoming().invitedEmail == existing().invitedEmail
+        && incoming().get('invitedEmail', '') == existing().get('invitedEmail', '')
+        && incoming().get('invitedPhone', '') == existing().get('invitedPhone', '')
         && incoming().role == existing().role
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
@@ -421,7 +517,7 @@ service cloud.firestore {
         && (
           (
             incoming().status == 'accepted'
-            && existing().invitedEmail == request.auth.token.email.lower()
+            && inviteMatchesAuth(existing())
             && incoming().acceptedBy == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'updatedAt'])
             && existsAfter(memberPath(existing().circleId, request.auth.uid))
@@ -440,7 +536,7 @@ service cloud.firestore {
     match /careCircles/{circleId} {
       allow get: if isValidId(circleId) && isCircleMember(circleId);
       allow list: if false;
-      allow create: if isVerifiedUser()
+      allow create: if isApprovedFamily()
         && isValidId(circleId)
         && isValidCareCircle(incoming())
         && incoming().ownerId == request.auth.uid
@@ -478,7 +574,8 @@ service cloud.firestore {
           && incoming().joinedAt == request.time
           && (
             (
-              incoming().role == 'admin'
+              isApprovedFamily()
+              && incoming().role == 'admin'
               && incoming().addedBy == request.auth.uid
               && existsAfter(/databases/$(database)/documents/careCircles/$(circleId))
               && getAfter(/databases/$(database)/documents/careCircles/$(circleId)).data.ownerId == request.auth.uid
@@ -490,7 +587,7 @@ service cloud.firestore {
               && exists(/databases/$(database)/documents/invites/$(incoming().inviteId))
               && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.circleId == circleId
               && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.status == 'pending'
-              && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.invitedEmail == request.auth.token.email.lower()
+              && inviteMatchesAuth(get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data)
               && get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.role == incoming().role
               && getAfter(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.status == 'accepted'
               && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/memberships/$(circleId))

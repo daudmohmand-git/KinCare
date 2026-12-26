@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { verifyApprovedFamilyHeader } from '../_auth';
 
 interface Env {
   GEMINI_API_KEY?: string;
@@ -21,6 +22,16 @@ const ALLOWED_AUDIO_MIME_TYPES = new Set([
 
 export async function onRequestPost(context: PagesContext): Promise<Response> {
   try {
+    const authResult = await verifyApprovedFamilyHeader(
+      context.request.headers.get('authorization')
+    );
+    if (!authResult.ok) {
+      return Response.json(
+        { error: authResult.error || 'Unauthorized' },
+        { status: authResult.status || 401 }
+      );
+    }
+
     const apiKey = context.env.GEMINI_API_KEY;
     if (!apiKey) {
       return Response.json(

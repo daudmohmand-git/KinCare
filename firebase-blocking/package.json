@@ -1,0 +1,21 @@
+{
+  "name": "kincare-auth-blocking",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Firebase Auth beforeUserCreated blocking function restricting KinCare sign-ups to approved or invited family members.",
+  "engines": {
+    "node": "20"
+  },
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "deploy": "firebase deploy --only functions:kincare-auth-blocking"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

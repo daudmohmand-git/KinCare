@@ -25,6 +25,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getAuthHeaders } from '../lib/allowlist';
 import {
   blobToDataUrl,
   captureVideoFrameToDataUrl,
@@ -468,9 +469,10 @@ export const CareNotesView: React.FC<CareNotesViewProps> = ({
     setTranscribing(true);
     setError(null);
     try {
+      const headers = await getAuthHeaders();
       const response = await fetch('/api/transcribe-note', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           audioBase64: targetAudio.dataUrl,
           mimeType: targetAudio.mimeType,

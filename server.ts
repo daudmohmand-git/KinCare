@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { verifyApprovedFamilyHeader } from './functions/_auth';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +80,12 @@ async function startServer() {
 
   app.post('/api/scan-bottle', async (req, res) => {
     try {
+      const authResult = await verifyApprovedFamilyHeader(req.headers.authorization);
+      if (!authResult.ok) {
+        res.status(authResult.status || 401).json({ error: authResult.error || 'Unauthorized' });
+        return;
+      }
+
       const body = req.body ?? {};
       const rawImages: Array<{ imageBase64?: unknown; mimeType?: unknown }> = Array.isArray(
         body.images
@@ -259,6 +266,12 @@ async function startServer() {
 
   app.post('/api/scan-appointment-card', async (req, res) => {
     try {
+      const authResult = await verifyApprovedFamilyHeader(req.headers.authorization);
+      if (!authResult.ok) {
+        res.status(authResult.status || 401).json({ error: authResult.error || 'Unauthorized' });
+        return;
+      }
+
       const body = req.body ?? {};
       const rawImages: Array<{ side?: unknown; imageBase64?: unknown; mimeType?: unknown }> =
         Array.isArray(body.images) ? body.images : [];
@@ -429,6 +442,12 @@ async function startServer() {
 
   app.post('/api/transcribe-note', async (req, res) => {
     try {
+      const authResult = await verifyApprovedFamilyHeader(req.headers.authorization);
+      if (!authResult.ok) {
+        res.status(authResult.status || 401).json({ error: authResult.error || 'Unauthorized' });
+        return;
+      }
+
       const { audioBase64, mimeType } = req.body ?? {};
       if (typeof audioBase64 !== 'string' || audioBase64.length < 24) {
         res.status(400).json({ error: 'Please provide a valid audio recording.' });

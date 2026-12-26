@@ -14,14 +14,15 @@
     },
     "UserPrivateInfo": {
       "title": "UserPrivateInfo",
-      "description": "Isolated PII document storing the user's verified email.",
+      "description": "Isolated PII document storing the user's verified email and/or phone number.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phoneNumber": { "type": "string", "minLength": 8, "maxLength": 32, "pattern": "^\\+[0-9]{7,15}$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "email", "updatedAt"]
+      "required": ["uid", "updatedAt"]
     },
     "UserMembership": {
       "title": "UserMembership",
@@ -74,13 +75,14 @@
     },
     "CircleInvite": {
       "title": "CircleInvite",
-      "description": "Email-verified invitation to join a family Care Circle.",
+      "description": "Email- or phone-verified invitation to join a family Care Circle. At least one of invitedEmail or invitedPhone is required.",
       "type": "object",
       "properties": {
         "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "circleName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "patientName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "invitedEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "invitedPhone": { "type": "string", "minLength": 8, "maxLength": 32, "pattern": "^\\+[0-9]{7,15}$" },
         "role": { "type": "string", "enum": ["caregiver", "viewer"] },
         "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -88,7 +90,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["circleId", "circleName", "patientName", "invitedEmail", "role", "status", "createdBy", "createdAt", "updatedAt"]
+      "required": ["circleId", "circleName", "patientName", "role", "status", "createdBy", "createdAt", "updatedAt"]
     },
     "Medication": {
       "title": "Medication",
@@ -241,6 +243,19 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["circleId", "kind", "mimeType", "dataUrl", "authorUid", "createdAt"]
+    },
+    "ApprovedFamily": {
+      "title": "ApprovedFamily",
+      "description": "App-owner-managed allowlist entry authorizing a verified email or phone number to access KinCare and create Care Circles. Document ID is lowercase SHA-256 hex of 'email:<lower>' or 'phone:<E.164>'.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["email", "phone"] },
+        "value": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "note": { "type": "string", "maxLength": 80 },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "value", "addedBy", "createdAt"]
     }
   },
   "firestore": {
@@ -250,11 +265,15 @@
     },
     "/users/{userId}/private/info": {
       "schema": { "$ref": "#/entities/UserPrivateInfo" },
-      "description": "Isolated PII (email) readable/writable only by userId."
+      "description": "Isolated PII (email and/or phone number) readable/writable only by userId."
     },
     "/users/{userId}/memberships/{circleId}": {
       "schema": { "$ref": "#/entities/UserMembership" },
       "description": "Per-user list of Care Circles for fast initial loading."
+    },
+    "/approvedFamily/{entryId}": {
+      "schema": { "$ref": "#/entities/ApprovedFamily" },
+      "description": "Owner-managed family allowlist controlling who can access the app and create Care Circles."
     },
     "/invites/{inviteId}": {
       "schema": { "$ref": "#/entities/CircleInvite" },

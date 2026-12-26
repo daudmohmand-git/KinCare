@@ -17,7 +17,12 @@ import {
 } from 'lucide-react';
 import { doc, collection, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { FIELD_LIMITS, trimTo, type CircleInvite } from '../types/care';
+import {
+  FIELD_LIMITS,
+  formatPhoneDisplay,
+  trimTo,
+  type CircleInvite,
+} from '../types/care';
 import { PWAInstallButton } from './PWAControls';
 
 interface AuthScreenProps {
@@ -38,6 +43,12 @@ interface AuthScreenProps {
   needsEmailForLink: boolean;
   onCompleteEmailLink: (email: string) => Promise<void>;
   onCancelEmailLink: () => void;
+  onSendPhoneCode: (rawPhone: string) => Promise<boolean>;
+  sendingPhoneCode: boolean;
+  phoneCodeSentTo: string | null;
+  onVerifyPhoneCode: (code: string) => Promise<void>;
+  verifyingPhoneCode: boolean;
+  onResetPhoneCode: () => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
@@ -58,14 +69,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   needsEmailForLink,
   onCompleteEmailLink,
   onCancelEmailLink,
+  onSendPhoneCode,
+  sendingPhoneCode,
+  phoneCodeSentTo,
+  onVerifyPhoneCode,
+  verifyingPhoneCode,
+  onResetPhoneCode,
 }) => {
   const [imgError, setImgError] = useState(false);
-  const [emailMethod, setEmailMethod] = useState<'password' | 'link'>('password');
+  const [authMethod, setAuthMethod] = useState<'password' | 'phone' | 'link'>('password');
   const [passwordMode, setPasswordMode] = useState<'signin' | 'signup'>('signin');
   const [displayNameInput, setDisplayNameInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [smsCodeInput, setSmsCodeInput] = useState('');
   const [pastedLinkInput, setPastedLinkInput] = useState('');
   const [confirmEmailInput, setConfirmEmailInput] = useState('');
 
@@ -98,8 +117,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     await onCompleteEmailLink(confirmEmailInput);
   };
 
-  const switchEmailMethod = (next: 'password' | 'link') => {
-    setEmailMethod(next);
+  const handleSendPhoneSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const sent = await onSendPhoneCode(phoneInput);
+    if (sent) setSmsCodeInput('');
+  };
+
+  const handleVerifyPhoneSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onVerifyPhoneCode(smsCodeInput);
+  };
+
+  const switchAuthMethod = (next: 'password' | 'phone' | 'link') => {
+    setAuthMethod(next);
+    if (next !== 'phone') {
+      setSmsCodeInput('');
+    }
     onClearMessages();
   };
 
@@ -218,7 +251,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <button
                     type="button"
                     onClick={onSignIn}
-                    disabled={signingIn || sendingEmailLink || passwordSubmitting}
+                    disabled={
+                      signingIn ||
+                      sendingEmailLink ||
+                      passwordSubmitting ||
+                      sendingPhoneCode ||
+                      verifyingPhoneCode
+                    }
                     className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 rounded-xl bg-teal-700 px-5 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[48px]"
                   >
                     <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -229,18 +268,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                 <div className="flex items-center gap-3 text-xs text-slate-400">
                   <div className="h-px flex-1 bg-slate-200" />
-                  <span>or continue with email</span>
+                  <span>or sign in with password, text, or email</span>
                   <div className="h-px flex-1 bg-slate-200" />
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 space-y-3.5">
                   {/* Method switcher */}
-                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
                     <button
                       type="button"
-                      onClick={() => switchEmailMethod('password')}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs sm:text-sm font-medium transition-colors min-h-[38px] ${
-                        emailMethod === 'password'
+                      onClick={() => switchAuthMethod('password')}
+                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 sm:px-2.5 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap min-h-[38px] ${
+                        authMethod === 'password'
                           ? 'bg-white text-slate-900 shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
@@ -250,19 +289,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => switchEmailMethod('link')}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs sm:text-sm font-medium transition-colors min-h-[38px] ${
-                        emailMethod === 'link'
+                      onClick={() => switchAuthMethod('phone')}
+                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 sm:px-2.5 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap min-h-[38px] ${
+                        authMethod === 'phone'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                      <span>SMS Code</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchAuthMethod('link')}
+                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 sm:px-2.5 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap min-h-[38px] ${
+                        authMethod === 'link'
                           ? 'bg-white text-slate-900 shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
                       <Mail className="w-3.5 h-3.5 shrink-0" />
-                      <span>Email link</span>
+                      <span>Email Link</span>
                     </button>
                   </div>
 
-                  {emailMethod === 'password' ? (
+                  {authMethod === 'password' ? (
                     <form onSubmit={handlePasswordSubmit} className="space-y-3">
                       {passwordMode === 'signup' && (
                         <div>
@@ -380,6 +431,107 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         <span className="text-slate-500">Works with Face ID &amp; Keychain</span>
                       </div>
                     </form>
+                  ) : authMethod === 'phone' ? (
+                    phoneCodeSentTo ? (
+                      <div className="space-y-3.5">
+                        <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-3.5 space-y-2">
+                          <div className="flex items-start gap-2.5">
+                            <CheckCircle2 className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+                            <div className="space-y-1 text-sm">
+                              <p className="font-semibold text-slate-900">Enter your 6-digit code</p>
+                              <p className="text-slate-700 text-xs leading-relaxed">
+                                We texted a one-time code to{' '}
+                                <span className="font-semibold">
+                                  {formatPhoneDisplay(phoneCodeSentTo)}
+                                </span>
+                                .
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 pl-7">
+                            <button
+                              type="button"
+                              onClick={() => onSendPhoneCode(phoneCodeSentTo)}
+                              disabled={sendingPhoneCode || verifyingPhoneCode}
+                              className="text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-2 disabled:opacity-60 min-h-[32px]"
+                            >
+                              {sendingPhoneCode ? 'Resending...' : 'Resend code'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSmsCodeInput('');
+                                onResetPhoneCode();
+                              }}
+                              className="text-xs font-medium text-slate-600 hover:text-slate-900 min-h-[32px]"
+                            >
+                              Use a different number
+                            </button>
+                          </div>
+                        </div>
+
+                        <form onSubmit={handleVerifyPhoneSubmit} className="space-y-3">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              6-digit verification code
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={6}
+                              required
+                              value={smsCodeInput}
+                              onChange={(e) =>
+                                setSmsCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                              }
+                              placeholder="123456"
+                              aria-label="6-digit verification code"
+                              className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-center text-lg font-semibold tracking-[0.35em] text-slate-900 focus:border-teal-600 focus:outline-none min-h-[46px]"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={verifyingPhoneCode || smsCodeInput.length !== 6}
+                            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[44px]"
+                          >
+                            {verifyingPhoneCode ? 'Verifying...' : 'Verify & sign in'}
+                          </button>
+                        </form>
+                      </div>
+                    ) : (
+                      <form onSubmit={handleSendPhoneSubmit} className="space-y-3">
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          We&apos;ll text a 6-digit one-time code to verify your US mobile number.
+                          Standard message rates may apply.
+                        </p>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Mobile phone number
+                          </label>
+                          <input
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel"
+                            required
+                            maxLength={FIELD_LIMITS.phoneNumber}
+                            value={phoneInput}
+                            onChange={(e) => setPhoneInput(e.target.value)}
+                            placeholder="(714) 555-1234"
+                            aria-label="Mobile phone number"
+                            className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={sendingPhoneCode || signingIn}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition-colors min-h-[44px]"
+                        >
+                          <Smartphone className="w-4 h-4 shrink-0" />
+                          {sendingPhoneCode ? 'Sending code...' : 'Send 6-digit code'}
+                        </button>
+                      </form>
+                    )
                   ) : emailLinkSentTo ? (
                     <div className="space-y-3.5">
                       <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-3.5 space-y-2">
@@ -485,6 +637,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </div>
             )}
 
+            {/* Stable container for Firebase invisible reCAPTCHA */}
+            <div id="kincare-recaptcha-container" />
+
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500 pt-2">
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 text-teal-700" />
@@ -547,7 +702,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </p>
             <p className="text-sm text-slate-600 leading-relaxed">
               Schedule visits with pop-up phone reminders, calendar exports, and post-visit doctor
-              notes—protected by verified email or Google accounts and invite-only family roles.
+              notes—protected by verified email, phone, or Google accounts and invite-only family roles.
             </p>
           </div>
         </section>
@@ -559,6 +714,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 interface CircleOnboardingProps {
   user: User;
   pendingInvites: CircleInvite[];
+  canCreateCircle?: boolean;
+  onBackToApp?: () => void;
   onSignOut: () => Promise<void>;
   onCircleReady: (circleId: string) => void;
 }
@@ -566,6 +723,8 @@ interface CircleOnboardingProps {
 export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
   user,
   pendingInvites,
+  canCreateCircle = false,
+  onBackToApp,
   onSignOut,
   onCircleReady,
 }) => {
@@ -591,7 +750,10 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
     setError(null);
     const circleId = doc(collection(db, 'careCircles')).id;
     const displayName = trimTo(
-      user.displayName || user.email?.split('@')[0] || 'Family Caregiver',
+      user.displayName ||
+        user.email?.split('@')[0] ||
+        formatPhoneDisplay(user.phoneNumber || '') ||
+        'Family Caregiver',
       FIELD_LIMITS.displayName
     );
 
@@ -641,7 +803,10 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
     setAcceptingId(invite.id);
     setError(null);
     const displayName = trimTo(
-      user.displayName || user.email?.split('@')[0] || 'Family Member',
+      user.displayName ||
+        user.email?.split('@')[0] ||
+        formatPhoneDisplay(user.phoneNumber || '') ||
+        'Family Member',
       FIELD_LIMITS.displayName
     );
 
@@ -685,7 +850,7 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
           <span className="text-xl font-bold tracking-tight text-slate-900">KinCare</span>
           <div className="flex items-center gap-3 text-sm">
             <span className="text-slate-600 hidden sm:inline truncate max-w-[220px]">
-              {user.email}
+              {user.email || formatPhoneDisplay(user.phoneNumber || '')}
             </span>
             <button
               type="button"
@@ -706,7 +871,7 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
           <p className="text-sm text-slate-600">
             {pendingInvites.length > 0
               ? 'Accept a family invitation below, or start your own empty Care Circle.'
-              : "You aren't part of a Care Circle yet. When you're ready, create an empty Care Circle or ask a family admin to invite your email address."}
+              : "You aren't part of a Care Circle yet. When you're ready, create an empty Care Circle or ask a family admin to invite your email address or phone number."}
           </p>
         </div>
 
@@ -754,7 +919,29 @@ export const CircleOnboarding: React.FC<CircleOnboardingProps> = ({
           </section>
         )}
 
-        {!showCreateForm ? (
+        {onBackToApp && (
+          <div>
+            <button
+              type="button"
+              onClick={onBackToApp}
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[40px]"
+            >
+              ← Back to Care Circle
+            </button>
+          </div>
+        )}
+
+        {!canCreateCircle ? (
+          <section className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 text-center space-y-3">
+            <div className="mx-auto w-11 h-11 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-600">
+              <Lock className="w-5 h-5" />
+            </div>
+            <p className="text-sm text-slate-600 max-w-md mx-auto">
+              Accept your invitation above to join the family Care Circle. Creating a separate Care
+              Circle is limited to approved family accounts.
+            </p>
+          </section>
+        ) : !showCreateForm ? (
           <section className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 text-center space-y-4">
             <div className="mx-auto w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-teal-700">
               <HeartHandshake className="w-6 h-6" />
@@ -982,3 +1169,76 @@ export const VerifyEmailScreen: React.FC<VerifyEmailScreenProps> = ({
   </div>
 );
 
+interface AccessRestrictedScreenProps {
+  identityLabel: string;
+  checking: boolean;
+  onRecheck: () => Promise<void>;
+  onSignOut: () => Promise<void>;
+}
+
+export const AccessRestrictedScreen: React.FC<AccessRestrictedScreenProps> = ({
+  identityLabel,
+  checking,
+  onRecheck,
+  onSignOut,
+}) => (
+  <div className="min-h-screen bg-slate-50 flex flex-col">
+    <header className="w-full border-b border-slate-200 bg-white">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <span className="text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+          KinCare
+        </span>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="text-sm font-medium text-slate-600 hover:text-slate-900 min-h-[40px] px-2"
+        >
+          Sign out
+        </button>
+      </div>
+    </header>
+
+    <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 space-y-5 shadow-xs">
+        <div className="flex items-start gap-3">
+          <div className="rounded-xl bg-amber-50 p-2.5 text-amber-700 shrink-0">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div className="space-y-1 min-w-0">
+            <h1 className="text-lg font-bold text-slate-900">Invite-only family app</h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              This account (<span className="font-semibold text-slate-900 break-all">{identityLabel}</span>)
+              isn&apos;t on the approved family list yet.
+            </p>
+          </div>
+        </div>
+
+        <p className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-xs text-slate-600 leading-relaxed">
+          KinCare is kept private for family use only. Ask the app owner (
+          <span className="font-semibold text-slate-800">daud@mohmand.com</span>) to approve your
+          email address or phone number, then tap the button below.
+        </p>
+
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={onRecheck}
+            disabled={checking}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors min-h-[46px]"
+          >
+            <RefreshCw className={`w-4 h-4 shrink-0 ${checking ? 'animate-spin' : ''}`} />
+            {checking ? 'Checking access...' : 'Check access again'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors min-h-[44px]"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+);

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { AlertTriangle, Camera, Loader2, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import type { ScannedBottleResult } from '../types/care';
+import { getAuthHeaders } from '../lib/allowlist';
 
 interface BottleScannerModalProps {
   open: boolean;
@@ -183,9 +184,10 @@ export const BottleScannerModal: React.FC<BottleScannerModalProps> = ({
     setScanning(true);
 
     try {
+      const headers = await getAuthHeaders();
       const response = await fetch('/api/scan-bottle', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           images: photos.map((p) => ({
             imageBase64: p.base64,

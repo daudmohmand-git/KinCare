@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, MailPlus, RotateCcw, Shield, Trash2, Users, X } from 'lucide-react';
+import { Lock, MailPlus, MessageSquare, RotateCcw, Shield, ShieldCheck, Trash2, UserCheck, Users, X } from 'lucide-react';
 import {
   collection,
   deleteDoc,
@@ -7,11 +7,15 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getApprovedEntryId, type ApprovedFamilyEntry } from '../lib/allowlist';
 import { resetCircleData } from '../lib/sampleData';
 import {
   FIELD_LIMITS,
+  formatPhoneDisplay,
+  normalizePhoneToE164,
   trimTo,
   type CareCircle,
   type CircleInvite,
@@ -28,6 +32,8 @@ interface FamilyCircleModalProps {
   currentRole: MemberRole;
   members: CircleMember[];
   invites: CircleInvite[];
+  isAppOwner?: boolean;
+  approvedFamily?: ApprovedFamilyEntry[];
 }
 
 export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
@@ -39,10 +45,18 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
   currentRole,
   members,
   invites,
+  isAppOwner = false,
+  approvedFamily = [],
 }) => {
+  const [inviteMethod, setInviteMethod] = useState<'email' | 'phone'>('email');
   const [inviteEmail, setInviteEmail] = useState('');
+  const [invitePhone, setInvitePhone] = useState('');
   const [inviteRole, setInviteRole] = useState<'caregiver' | 'viewer'>('caregiver');
   const [sending, setSending] = useState(false);
+  const [approveMethod, setApproveMethod] = useState<'email' | 'phone'>('email');
+  const [approveValue, setApproveValue] = useState('');
+  const [approveNote, setApproveNote] = useState('');
+  const [approving, setApproving] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,38 +70,155 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
   const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin) return;
-    const cleanEmail = trimTo(inviteEmail, FIELD_LIMITS.email).toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setError('Enter a valid email address.');
-      return;
-    }
 
-    setSending(true);
     setError(null);
     setSuccess(null);
 
+    const payload: Record<string, unknown> = {
+      circleId: circle.id,
+      circleName: circle.name,
+      patientName: circle.patientName,
+      role: inviteRole,
+      status: 'pending',
+      createdBy: currentUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    let targetLabel = '';
+    let approvedKind: 'email' | 'phone' = 'email';
+    let approvedNormalized = '';
+    if (inviteMethod === 'email') {
+      const cleanEmail = trimTo(inviteEmail, FIELD_LIMITS.email).toLowerCase();
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        setError('Enter a valid email address.');
+        return;
+      }
+      payload.invitedEmail = cleanEmail;
+      targetLabel = cleanEmail;
+      approvedKind = 'email';
+      approvedNormalized = cleanEmail;
+    } else {
+      const e164 = normalizePhoneToE164(invitePhone);
+      if (!e164) {
+        setError('Enter a valid US mobile number (10 digits, e.g. 714-555-1234).');
+        return;
+      }
+      payload.invitedPhone = e164;
+      targetLabel = formatPhoneDisplay(e164);
+      approvedKind = 'phone';
+      approvedNormalized = e164;
+    }
+
+    setSending(true);
+
     const inviteRef = doc(collection(db, 'invites'));
     try {
-      await setDoc(inviteRef, {
-        circleId: circle.id,
-        circleName: circle.name,
-        patientName: circle.patientName,
-        invitedEmail: cleanEmail,
-        role: inviteRole,
-        status: 'pending',
-        createdBy: currentUid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setInviteEmail('');
-      setSuccess(
-        `Invite created for ${cleanEmail}. When they sign in to KinCare with that verified email, the invitation appears automatically.`
-      );
+      if (isAppOwner) {
+        const entryId = await getApprovedEntryId(approvedKind, approvedNormalized);
+        const alreadyApproved = approvedFamily.some((entry) => entry.id === entryId);
+        if (!alreadyApproved) {
+          const batch = writeBatch(db);
+          batch.set(inviteRef, payload);
+          batch.set(doc(db, 'approvedFamily', entryId), {
+            kind: approvedKind,
+            value: approvedNormalized,
+            addedBy: currentUid,
+            createdAt: serverTimestamp(),
+          });
+          await batch.commit();
+        } else {
+          await setDoc(inviteRef, payload);
+        }
+      } else {
+        await setDoc(inviteRef, payload);
+      }
+      if (inviteMethod === 'email') {
+        setInviteEmail('');
+        setSuccess(
+          `Invite created${isAppOwner ? ' & approved for app access' : ''} for ${targetLabel}. When they sign in to KinCare with that verified email, the invitation appears automatically.`
+        );
+      } else {
+        setInvitePhone('');
+        setSuccess(
+          `Invite created${isAppOwner ? ' & approved for app access' : ''} for ${targetLabel}. Let them know to sign in to KinCare using "SMS Code" with that phone number—the invitation will appear automatically.`
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create invite.');
       handleFirestoreError(err, OperationType.CREATE, `invites/${inviteRef.id}`);
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleAddApprovedFamily = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAppOwner) return;
+    setError(null);
+    setSuccess(null);
+
+    let normalized = '';
+    if (approveMethod === 'email') {
+      const cleanEmail = trimTo(approveValue, FIELD_LIMITS.email).toLowerCase();
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        setError('Enter a valid email address to approve.');
+        return;
+      }
+      normalized = cleanEmail;
+    } else {
+      const e164 = normalizePhoneToE164(approveValue);
+      if (!e164) {
+        setError('Enter a valid US mobile number (10 digits, e.g. 714-555-1234).');
+        return;
+      }
+      normalized = e164;
+    }
+
+    setApproving(true);
+    try {
+      const entryId = await getApprovedEntryId(approveMethod, normalized);
+      if (approvedFamily.some((entry) => entry.id === entryId)) {
+        const displayVal = approveMethod === 'email' ? normalized : formatPhoneDisplay(normalized);
+        setSuccess(`${displayVal} is already on the approved family list.`);
+        setApproveValue('');
+        setApproveNote('');
+        return;
+      }
+      const docPayload: Record<string, unknown> = {
+        kind: approveMethod,
+        value: normalized,
+        addedBy: currentUid,
+        createdAt: serverTimestamp(),
+      };
+      const cleanNote = trimTo(approveNote, 80);
+      if (cleanNote) {
+        docPayload.note = cleanNote;
+      }
+      await setDoc(doc(db, 'approvedFamily', entryId), docPayload);
+      setApproveValue('');
+      setApproveNote('');
+      const displayVal = approveMethod === 'email' ? normalized : formatPhoneDisplay(normalized);
+      setSuccess(
+        `Approved ${displayVal}. They can now sign in to KinCare, join invites, or create their own Care Circle.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not approve family member.');
+      handleFirestoreError(err, OperationType.CREATE, 'approvedFamily');
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const handleRemoveApprovedFamily = async (entry: ApprovedFamilyEntry) => {
+    if (!isAppOwner) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await deleteDoc(doc(db, 'approvedFamily', entry.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove approved access.');
+      handleFirestoreError(err, OperationType.DELETE, `approvedFamily/${entry.id}`);
     }
   };
 
@@ -200,20 +331,72 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
 
         {isAdmin && (
           <form onSubmit={handleSendInvite} className="space-y-3 border-b border-slate-200 pb-5">
-            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <MailPlus className="w-4 h-4 text-teal-700" />
-              Invite a Family Member
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                {inviteMethod === 'email' ? (
+                  <MailPlus className="w-4 h-4 text-teal-700" />
+                ) : (
+                  <MessageSquare className="w-4 h-4 text-teal-700" />
+                )}
+                Invite a Family Member
+              </h3>
+              <div className="inline-grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInviteMethod('email');
+                    setError(null);
+                    setSuccess(null);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors min-h-[32px] ${
+                    inviteMethod === 'email'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  By Email
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInviteMethod('phone');
+                    setError(null);
+                    setSuccess(null);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors min-h-[32px] ${
+                    inviteMethod === 'phone'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  By Phone (SMS)
+                </button>
+              </div>
+            </div>
             <div className="flex flex-col sm:flex-row gap-2.5">
-              <input
-                type="email"
-                required
-                maxLength={FIELD_LIMITS.email}
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="sibling@example.com"
-                className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
-              />
+              {inviteMethod === 'email' ? (
+                <input
+                  type="email"
+                  required
+                  maxLength={FIELD_LIMITS.email}
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="sibling@example.com"
+                  className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                />
+              ) : (
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  required
+                  maxLength={FIELD_LIMITS.phoneNumber}
+                  value={invitePhone}
+                  onChange={(e) => setInvitePhone(e.target.value)}
+                  placeholder="(714) 555-1234"
+                  aria-label="Family member mobile phone number"
+                  className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[44px]"
+                />
+              )}
               <select
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value as 'caregiver' | 'viewer')}
@@ -230,6 +413,12 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
                 {sending ? 'Inviting...' : 'Send Invite'}
               </button>
             </div>
+            {inviteMethod === 'phone' && (
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                This adds their US mobile number to the invite list—no text is sent automatically,
+                so let them know to sign in with <strong className="font-medium text-slate-700">SMS Code</strong>.
+              </p>
+            )}
           </form>
         )}
 
@@ -299,10 +488,10 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 truncate">
-                      {invite.invitedEmail}
+                      {invite.invitedEmail || formatPhoneDisplay(invite.invitedPhone)}
                     </p>
                     <p className="text-xs text-slate-500 capitalize">
-                      {invite.role} · Waiting for sign-in
+                      {invite.role} · {invite.invitedPhone ? 'SMS Code' : 'Email'} · Waiting for sign-in
                     </p>
                   </div>
                   <button
@@ -315,6 +504,120 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {isAppOwner && (
+          <div className="space-y-3 border-t border-slate-200 pt-5">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-teal-700" />
+                Approved Family Access ({approvedFamily.length})
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Only people on this list (plus you as owner) can access KinCare, scan bottles, or
+                create their own Care Circle. Anyone you invite above is automatically added here.
+              </p>
+            </div>
+
+            <form onSubmit={handleAddApprovedFamily} className="space-y-2.5">
+              <div className="inline-grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setApproveMethod('email');
+                    setApproveValue('');
+                    setError(null);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors min-h-[32px] ${
+                    approveMethod === 'email'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Email
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setApproveMethod('phone');
+                    setApproveValue('');
+                    setError(null);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors min-h-[32px] ${
+                    approveMethod === 'phone'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Phone (US)
+                </button>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type={approveMethod === 'email' ? 'email' : 'tel'}
+                  inputMode={approveMethod === 'email' ? 'email' : 'tel'}
+                  required
+                  maxLength={approveMethod === 'email' ? FIELD_LIMITS.email : FIELD_LIMITS.phoneNumber}
+                  value={approveValue}
+                  onChange={(e) => setApproveValue(e.target.value)}
+                  placeholder={approveMethod === 'email' ? 'family@example.com' : '(714) 555-1234'}
+                  aria-label="Family email or phone to approve"
+                  className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[42px]"
+                />
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={approveNote}
+                  onChange={(e) => setApproveNote(e.target.value)}
+                  placeholder="Label (optional)"
+                  aria-label="Label for approved family member"
+                  className="w-full sm:w-36 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[42px]"
+                />
+                <button
+                  type="submit"
+                  disabled={approving}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap min-h-[42px]"
+                >
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                  {approving ? 'Adding...' : 'Approve'}
+                </button>
+              </div>
+            </form>
+
+            {approvedFamily.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 px-3.5 py-3 text-xs text-slate-500">
+                No extra family members approved yet. Add any already-joined family member&apos;s
+                email or phone so they keep full access to scanning and creating their own circle.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                {approvedFamily.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="p-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-900 truncate">
+                        {entry.kind === 'phone' ? formatPhoneDisplay(entry.value) : entry.value}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {entry.kind === 'phone' ? 'SMS Phone' : 'Email'}
+                        {entry.note ? ` · ${entry.note}` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveApprovedFamily(entry)}
+                      aria-label={`Remove app access for ${entry.value}`}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 min-h-[36px] shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

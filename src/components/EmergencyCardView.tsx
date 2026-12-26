@@ -39,6 +39,53 @@ interface EmergencyCardViewProps {
   onOpenDoctors?: () => void;
 }
 
+const MONTH_OPTIONS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+const CURRENT_YEAR = new Date().getFullYear();
+const YEAR_OPTIONS = Array.from({ length: CURRENT_YEAR - 1900 + 1 }, (_, i) =>
+  String(CURRENT_YEAR - i)
+);
+
+function getDaysInMonth(year: string, month: string): number {
+  const m = Number(month);
+  if (!m || m < 1 || m > 12) return 31;
+  const y = Number(year) || 2000;
+  return new Date(y, m, 0).getDate();
+}
+
+function parseDobParts(raw?: string): { month: string; day: string; year: string } {
+  const value = (raw || '').trim();
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value);
+  if (iso) {
+    return {
+      year: iso[1],
+      month: String(Number(iso[2])),
+      day: String(Number(iso[3])),
+    };
+  }
+  const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+  if (slash) {
+    return {
+      month: String(Number(slash[1])),
+      day: String(Number(slash[2])),
+      year: slash[3],
+    };
+  }
+  return { month: '', day: '', year: '' };
+}
+
+function formatDobDisplay(raw?: string): string {
+  const value = (raw || '').trim();
+  if (!value) return 'Not set';
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!iso) return value;
+  const dt = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  if (Number.isNaN(dt.getTime())) return value;
+  return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
   circle,
   currentUid,
@@ -54,8 +101,11 @@ export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
   const [editingContact, setEditingContact] = useState<CareContact | null>(null);
 
   // Patient profile state
+  const initialDob = parseDobParts(circle.dateOfBirth);
   const [patientName, setPatientName] = useState(circle.patientName);
-  const [dateOfBirth, setDateOfBirth] = useState(circle.dateOfBirth || '');
+  const [dobMonth, setDobMonth] = useState(initialDob.month);
+  const [dobDay, setDobDay] = useState(initialDob.day);
+  const [dobYear, setDobYear] = useState(initialDob.year);
   const [bloodType, setBloodType] = useState(circle.bloodType || '');
   const [primaryPhysician, setPrimaryPhysician] = useState(circle.primaryPhysician || '');
   const [primaryPhysicianPhone, setPrimaryPhysicianPhone] = useState(
@@ -94,8 +144,11 @@ export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
   );
 
   const openProfileModal = () => {
+    const parsedDob = parseDobParts(circle.dateOfBirth);
     setPatientName(circle.patientName);
-    setDateOfBirth(circle.dateOfBirth || '');
+    setDobMonth(parsedDob.month);
+    setDobDay(parsedDob.day);
+    setDobYear(parsedDob.year);
     setBloodType(circle.bloodType || '');
     setPrimaryPhysician(circle.primaryPhysician || '');
     setPrimaryPhysicianPhone(circle.primaryPhysicianPhone || '');
@@ -143,12 +196,22 @@ export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
       return;
     }
 
+    const hasAnyDob = Boolean(dobMonth || dobDay || dobYear);
+    const hasAllDob = Boolean(dobMonth && dobDay && dobYear);
+    if (hasAnyDob && !hasAllDob) {
+      setError('Please select Month, Day, and Year for Date of Birth (or tap Clear).');
+      return;
+    }
+    const formattedDob = hasAllDob
+      ? `${dobYear}-${dobMonth.padStart(2, '0')}-${dobDay.padStart(2, '0')}`
+      : '';
+
     setSaving(true);
     setError(null);
     try {
       await updateDoc(doc(db, 'careCircles', circle.id), {
         patientName: cleanPatient,
-        dateOfBirth: trimTo(dateOfBirth, FIELD_LIMITS.dateOfBirth),
+        dateOfBirth: trimTo(formattedDob, FIELD_LIMITS.dateOfBirth),
         bloodType: trimTo(bloodType, FIELD_LIMITS.bloodType),
         primaryPhysician: trimTo(primaryPhysician, FIELD_LIMITS.physician),
         primaryPhysicianPhone: trimTo(primaryPhysicianPhone, FIELD_LIMITS.phone),
@@ -270,20 +333,12 @@ export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
             <div className="min-w-0">
               <h2 className="text-xl font-bold text-slate-900 break-words">{circle.patientName}</h2>
               <p className="text-xs text-slate-600 font-mono mt-0.5 break-words">
-                {circle.dateOfBirth ? `DOB: ${circle.dateOfBirth}` : 'DOB: Not set'}
+                {circle.dateOfBirth ? `DOB: ${formatDobDisplay(circle.dateOfBirth)}` : 'DOB: Not set'}
                 {' · '}
                 {circle.bloodType ? `Blood Type: ${circle.bloodType}` : 'Blood Type: Not set'}
               </p>
             </div>
           </div>
-          {circle.insuranceSummary && (
-            <div className="text-xs sm:text-right">
-              <p className="text-slate-500">Insurance / Medicare</p>
-              <p className="font-mono font-medium text-slate-900 mt-0.5">
-                {circle.insuranceSummary}
-              </p>
-            </div>
-          )}
         </div>
 
         {/* Critical Allergies */}
@@ -363,6 +418,31 @@ export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
               </a>
             )}
           </div>
+        </div>
+
+        {/* Insurance / Medicare */}
+        <div className="border-t border-slate-100 pt-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-slate-500">Insurance / Medicare</p>
+            <p
+              className={`text-sm mt-0.5 break-words ${
+                circle.insuranceSummary
+                  ? 'font-semibold font-mono text-slate-900'
+                  : 'text-slate-500'
+              }`}
+            >
+              {circle.insuranceSummary || 'Not set'}
+            </p>
+          </div>
+          {isAdmin && !circle.insuranceSummary && (
+            <button
+              type="button"
+              onClick={openProfileModal}
+              className="no-print text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-2 min-h-[36px] shrink-0"
+            >
+              Add insurance
+            </button>
+          )}
         </div>
 
         {/* Active Meds Quick Summary */}
@@ -501,30 +581,42 @@ export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
       {/* Edit Emergency Card Profile Modal */}
       {profileModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4">
-          <div className="w-full max-w-xl rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5 max-h-[92vh] overflow-y-auto overflow-x-hidden">
-            <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
-
-            <div className="flex items-center justify-between gap-4">
-              <h2 className="text-lg font-semibold text-slate-900">
-                Edit Emergency Card Details
-              </h2>
-              <button
-                type="button"
-                onClick={() => setProfileModalOpen(false)}
-                aria-label="Close emergency card editor"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-emergency-card-title"
+            className="w-full max-w-xl rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 max-h-[88dvh] flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 px-5 sm:px-6 pt-4 pb-3 border-b border-slate-100 space-y-3">
+              <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
+              <div className="flex items-center justify-between gap-4">
+                <h2
+                  id="edit-emergency-card-title"
+                  className="text-lg font-semibold text-slate-900"
+                >
+                  Edit Emergency Card Details
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setProfileModalOpen(false)}
+                  aria-label="Close emergency card editor"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
-            {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveProfile} className="space-y-4">
+            <form
+              id="kincare-emergency-card-form"
+              onSubmit={handleSaveProfile}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4 space-y-4"
+            >
+              {error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                  {error}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="min-w-0">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -539,32 +631,98 @@ export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
                     className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 min-h-[44px]"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2 min-w-0">
-                  <div className="min-w-0">
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                <div className="min-w-0">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Blood Type
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.bloodType}
+                    value={bloodType}
+                    onChange={(e) => setBloodType(e.target.value)}
+                    placeholder="O+"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 min-h-[44px]"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 min-w-0">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-medium text-slate-700">
                       Date of Birth
                     </label>
-                    <input
-                      type="text"
-                      maxLength={FIELD_LIMITS.dateOfBirth}
-                      value={dateOfBirth}
-                      onChange={(e) => setDateOfBirth(e.target.value)}
-                      placeholder="1952-04-18"
-                      className="w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono text-slate-900 min-h-[44px]"
-                    />
+                    {(dobMonth || dobDay || dobYear) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDobMonth('');
+                          setDobDay('');
+                          setDobYear('');
+                        }}
+                        className="text-xs font-medium text-slate-500 hover:text-slate-800 underline underline-offset-2"
+                      >
+                        Clear
+                      </button>
+                    )}
                   </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Blood Type
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={FIELD_LIMITS.bloodType}
-                      value={bloodType}
-                      onChange={(e) => setBloodType(e.target.value)}
-                      placeholder="O+"
-                      className="w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono text-slate-900 min-h-[44px]"
-                    />
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      aria-label="Birth month"
+                      value={dobMonth}
+                      onChange={(e) => {
+                        const nextMonth = e.target.value;
+                        setDobMonth(nextMonth);
+                        const maxDay = getDaysInMonth(dobYear, nextMonth);
+                        if (dobDay && Number(dobDay) > maxDay) {
+                          setDobDay(String(maxDay));
+                        }
+                      }}
+                      className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 min-h-[44px]"
+                    >
+                      <option value="">Month</option>
+                      {MONTH_OPTIONS.map((label, idx) => (
+                        <option key={label} value={String(idx + 1)}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label="Birth day"
+                      value={dobDay}
+                      onChange={(e) => setDobDay(e.target.value)}
+                      className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 min-h-[44px]"
+                    >
+                      <option value="">Day</option>
+                      {Array.from(
+                        { length: getDaysInMonth(dobYear, dobMonth) },
+                        (_, idx) => String(idx + 1)
+                      ).map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label="Birth year"
+                      value={dobYear}
+                      onChange={(e) => {
+                        const nextYear = e.target.value;
+                        setDobYear(nextYear);
+                        const maxDay = getDaysInMonth(nextYear, dobMonth);
+                        if (dobDay && Number(dobDay) > maxDay) {
+                          setDobDay(String(maxDay));
+                        }
+                      }}
+                      className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 min-h-[44px]"
+                    >
+                      <option value="">Year</option>
+                      {YEAR_OPTIONS.map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -657,24 +815,25 @@ export const EmergencyCardView: React.FC<EmergencyCardViewProps> = ({
                   />
                 </div>
               </div>
-
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setProfileModalOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[44px]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[44px]"
-                >
-                  {saving ? 'Saving...' : 'Save Card'}
-                </button>
-              </div>
             </form>
+
+            <div className="shrink-0 flex items-center justify-end gap-3 border-t border-slate-200 bg-white px-5 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))]">
+              <button
+                type="button"
+                onClick={() => setProfileModalOpen(false)}
+                className="flex-1 sm:flex-none rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[44px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="kincare-emergency-card-form"
+                disabled={saving}
+                className="flex-1 sm:flex-none rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[44px]"
+              >
+                {saving ? 'Saving...' : 'Save Card'}
+              </button>
+            </div>
           </div>
         </div>
       )}

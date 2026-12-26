@@ -69,7 +69,8 @@ export interface CircleInvite {
   circleId: string;
   circleName: string;
   patientName: string;
-  invitedEmail: string;
+  invitedEmail?: string;
+  invitedPhone?: string;
   role: 'caregiver' | 'viewer';
   status: 'pending' | 'accepted' | 'revoked';
   createdBy: string;
@@ -267,6 +268,7 @@ export const FIELD_LIMITS = {
   noteBody: 2000,
   noteDataUrlMax: 400000,
   email: 200,
+  phoneNumber: 32,
   displayName: 120,
 } as const;
 
@@ -296,3 +298,44 @@ export function isDoctorContact(contact: CareContact): boolean {
   return /^\s*dr\.?\s/i.test(contact.name) || DOCTOR_ROLE_PATTERN.test(contact.role);
 }
 
+/**
+ * Normalize a US or international phone number to E.164 format (e.g. +17145555555).
+ * Defaults bare 10-digit numbers and 11-digit numbers starting with 1 to +1.
+ * Returns null if the input does not contain a valid phone number.
+ */
+export function normalizePhoneToE164(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const digits = trimmed.replace(/\D/g, '');
+  if (trimmed.startsWith('+')) {
+    if (digits.length >= 7 && digits.length <= 15) {
+      return `+${digits}`;
+    }
+    return null;
+  }
+  if (digits.length === 10) {
+    return `+1${digits}`;
+  }
+  if (digits.length === 11 && digits.startsWith('1')) {
+    return `+${digits}`;
+  }
+  return null;
+}
+
+/**
+ * Format an E.164 phone number for readable display (e.g. +17145555555 -> (714) 555-5555).
+ */
+export function formatPhoneDisplay(e164?: string): string {
+  if (!e164) return '';
+  const digits = e164.replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('1')) {
+    const area = digits.slice(1, 4);
+    const mid = digits.slice(4, 7);
+    const last = digits.slice(7);
+    return `(${area}) ${mid}-${last}`;
+  }
+  if (digits.length === 10) {
+    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  return e164;
+}

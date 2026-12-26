@@ -1,0 +1,18 @@
+{
+  "functions": [
+    {
+      "source": ".",
+      "codebase": "kincare-auth-blocking",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ],
+      "predeploy": [
+        "npm run build"
+      ]
+    }
+  ]
+}
