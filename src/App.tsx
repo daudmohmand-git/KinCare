@@ -1387,7 +1387,7 @@ export default function App() {
     >
       {/* Desktop & Mobile Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-14 md:min-h-16 py-1.5 flex items-center justify-between gap-4 md:gap-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-14 md:min-h-16 py-1.5 flex items-center justify-between gap-3 md:gap-4 lg:gap-8">
           <button
             type="button"
             onClick={() => setActiveTab('today')}
@@ -1396,7 +1396,7 @@ export default function App() {
             KinCare
           </button>
 
-          <nav data-desktop-nav className="hidden md:flex items-center gap-6">
+          <nav data-desktop-nav className="hidden md:flex items-center gap-4 lg:gap-6 min-w-0">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -1410,10 +1410,22 @@ export default function App() {
                       : 'text-slate-600 border-transparent hover:text-slate-900'
                   }`}
                 >
-                  {item.label}
+                  <span className="lg:hidden">{item.mobileLabel}</span>
+                  <span className="hidden lg:inline">{item.label}</span>
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setActiveTab('doctors')}
+              className={`text-sm font-medium transition-colors whitespace-nowrap shrink-0 py-1 border-b-2 ${
+                activeTab === 'doctors'
+                  ? 'text-teal-800 border-teal-700'
+                  : 'text-slate-600 border-transparent hover:text-slate-900'
+              }`}
+            >
+              Doctors
+            </button>
           </nav>
 
           <div className="relative flex items-center shrink-0">
@@ -1425,9 +1437,11 @@ export default function App() {
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               className={`inline-flex items-center justify-center rounded-xl border min-h-[40px] min-w-[40px] transition-colors shrink-0 ${
-                menuOpen || activeTab === 'history' || activeTab === 'doctors'
+                menuOpen || activeTab === 'history'
                   ? 'border-teal-300 bg-teal-50 text-teal-800'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                  : activeTab === 'doctors'
+                    ? 'border-teal-300 bg-teal-50 text-teal-800 md:border-slate-200 md:bg-white md:text-slate-700 md:hover:bg-slate-50 md:hover:text-slate-900'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -1527,7 +1541,7 @@ export default function App() {
                   setActiveTab('doctors');
                   setMenuOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px] ${
+                className={`md:hidden w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px] ${
                   activeTab === 'doctors'
                     ? 'bg-sky-50 text-sky-950 font-semibold'
                     : 'text-slate-700 hover:bg-slate-50'
