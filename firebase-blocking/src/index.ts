@@ -6,6 +6,7 @@ import { beforeUserCreated, HttpsError } from 'firebase-functions/v2/identity';
 const PROJECT_ID = 'gen-lang-client-0426121854';
 const DATABASE_ID = 'ai-studio-69fe64b7-91b2-4597-a63c-cc6b97a13f55';
 const APP_OWNER_EMAIL = 'daud@mohmand.com';
+const FAMILY_EMAIL_DOMAIN_RE = /^[^@\s]+@mohmand\.com$/;
 
 const app = getApps().length ? getApp() : initializeApp({ projectId: PROJECT_ID });
 const db = getFirestore(app, DATABASE_ID);
@@ -15,7 +16,7 @@ function sha256HexLower(input: string): string {
 }
 
 async function isApprovedEmail(email: string): Promise<boolean> {
-  if (email === APP_OWNER_EMAIL) return true;
+  if (email === APP_OWNER_EMAIL || FAMILY_EMAIL_DOMAIN_RE.test(email)) return true;
 
   const entryId = sha256HexLower(`email:${email}`);
   const approvedSnap = await db.collection('approvedFamily').doc(entryId).get();

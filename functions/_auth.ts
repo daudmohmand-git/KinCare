@@ -1,6 +1,7 @@
 const FIREBASE_PROJECT_ID = 'gen-lang-client-0426121854';
 const FIRESTORE_DATABASE_ID = 'ai-studio-69fe64b7-91b2-4597-a63c-cc6b97a13f55';
 const APP_OWNER_EMAIL = 'daud@mohmand.com';
+const FAMILY_EMAIL_DOMAIN_RE = /^[^@\s]+@mohmand\.com$/;
 const JWK_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 
@@ -197,7 +198,7 @@ export async function verifyApprovedFamilyHeader(
     };
   }
 
-  if (verifiedEmail === APP_OWNER_EMAIL) {
+  if (verifiedEmail === APP_OWNER_EMAIL || FAMILY_EMAIL_DOMAIN_RE.test(verifiedEmail)) {
     return { ok: true, uid: payload.sub };
   }
 

@@ -19,6 +19,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -26,6 +27,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -188,6 +190,7 @@ function formatAuthError(err: unknown, fallback: string): string {
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [linkedPhone, setLinkedPhone] = useState<string | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [passwordSubmitting, setPasswordSubmitting] = useState(false);
@@ -366,6 +369,7 @@ export default function App() {
 
       const isVerified = Boolean(nextUser?.emailVerified || nextUser?.phoneNumber);
       setUser(nextUser);
+      setLinkedPhone(nextUser?.phoneNumber || null);
       setEmailVerified(isVerified);
       setAuthReady(true);
 
@@ -1895,6 +1899,31 @@ export default function App() {
           invites={circleInvites}
           isAppOwner={isAppOwner}
           approvedFamily={approvedFamilyList}
+          currentUserPhone={linkedPhone}
+          hasEmailProvider={Boolean(user.email)}
+          onPhoneLinked={async (phoneE164) => {
+            setLinkedPhone(phoneE164);
+            try {
+              const privateRef = doc(db, 'users', user.uid, 'private', 'info');
+              const privateSnap = await getDoc(privateRef);
+              if (privateSnap.exists()) {
+                await updateDoc(privateRef, {
+                  phoneNumber: phoneE164 ? phoneE164 : deleteField(),
+                  updatedAt: serverTimestamp(),
+                });
+              } else if (phoneE164 || user.email) {
+                const payload: Record<string, unknown> = {
+                  uid: user.uid,
+                  updatedAt: serverTimestamp(),
+                };
+                if (user.email) payload.email = trimTo(user.email.toLowerCase(), FIELD_LIMITS.email);
+                if (phoneE164) payload.phoneNumber = phoneE164;
+                await setDoc(privateRef, payload);
+              }
+            } catch (err) {
+              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/private/info`);
+            }
+          }}
         />
       )}
 

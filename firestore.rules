@@ -47,6 +47,10 @@ service cloud.firestore {
       return hasVerifiedEmail() && request.auth.token.email.lower() == 'daud@mohmand.com';
     }
 
+    function isFamilyDomainEmail() {
+      return hasVerifiedEmail() && request.auth.token.email.lower().matches('^[^@\\s]+@mohmand\\.com$');
+    }
+
     function approvedEmailId() {
       return hashing.sha256(('email:' + request.auth.token.email.lower()).toUtf8()).toHexString().lower();
     }
@@ -57,6 +61,7 @@ service cloud.firestore {
 
     function isApprovedFamily() {
       return isAppOwner()
+        || isFamilyDomainEmail()
         || (hasVerifiedEmail() && exists(/databases/$(database)/documents/approvedFamily/$(approvedEmailId())))
         || (hasVerifiedPhone() && exists(/databases/$(database)/documents/approvedFamily/$(approvedPhoneId())));
     }

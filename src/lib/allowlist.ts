@@ -4,6 +4,13 @@ import { auth, db } from './firebase';
 import { normalizePhoneToE164 } from '../types/care';
 
 export const APP_OWNER_EMAIL = 'daud@mohmand.com';
+export const FAMILY_EMAIL_DOMAIN = '@mohmand.com';
+
+export function isFamilyDomainEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const clean = email.trim().toLowerCase();
+  return /^[^@\s]+@mohmand\.com$/.test(clean);
+}
 
 export interface ApprovedFamilyEntry {
   id: string;
@@ -40,6 +47,7 @@ export async function getApprovedEntryId(
  */
 export async function checkIsApprovedFamily(user: User): Promise<boolean> {
   if (isAppOwnerUser(user)) return true;
+  if (user.emailVerified && isFamilyDomainEmail(user.email)) return true;
 
   const checks: Array<{ kind: 'email' | 'phone'; value: string }> = [];
   if (user.emailVerified && user.email) {
