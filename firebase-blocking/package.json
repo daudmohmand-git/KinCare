@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Firebase Auth beforeUserCreated blocking function restricting KinCare sign-ups to approved or invited family members.",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "lib/index.js",
   "scripts": {

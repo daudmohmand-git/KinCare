@@ -48,11 +48,11 @@ service cloud.firestore {
     }
 
     function approvedEmailId() {
-      return hashing.sha256(('email:' + request.auth.token.email.lower()).utf8()).toHexString().lower();
+      return hashing.sha256(('email:' + request.auth.token.email.lower()).toUtf8()).toHexString().lower();
     }
 
     function approvedPhoneId() {
-      return hashing.sha256(('phone:' + request.auth.token.phone_number).utf8()).toHexString().lower();
+      return hashing.sha256(('phone:' + request.auth.token.phone_number).toUtf8()).toHexString().lower();
     }
 
     function isApprovedFamily() {
@@ -191,14 +191,14 @@ service cloud.firestore {
             && data.value == data.value.lower()
             && data.value.size() >= 3
             && data.value.size() <= 200
-            && entryId == hashing.sha256(('email:' + data.value).utf8()).toHexString().lower()
+            && entryId == hashing.sha256(('email:' + data.value).toUtf8()).toHexString().lower()
           )
           || (
             data.kind == 'phone'
             && data.value.size() >= 8
             && data.value.size() <= 32
             && data.value.matches('^\\+[0-9]{7,15}$')
-            && entryId == hashing.sha256(('phone:' + data.value).utf8()).toHexString().lower()
+            && entryId == hashing.sha256(('phone:' + data.value).toUtf8()).toHexString().lower()
           )
         )
         && (!('note' in data) || (data.note is string && data.note.size() <= 80))

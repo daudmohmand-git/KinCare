@@ -451,7 +451,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           <div className="flex flex-wrap items-center gap-3 pl-7">
                             <button
                               type="button"
-                              onClick={() => onSendPhoneCode(phoneCodeSentTo)}
+                              onClick={() => {
+                                setSmsCodeInput('');
+                                onSendPhoneCode(phoneCodeSentTo);
+                              }}
                               disabled={sendingPhoneCode || verifyingPhoneCode}
                               className="text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-2 disabled:opacity-60 min-h-[32px]"
                             >

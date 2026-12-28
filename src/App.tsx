@@ -126,8 +126,9 @@ function formatAuthError(err: unknown, fallback: string): string {
     case 'auth/invalid-verification-code':
       return 'That 6-digit code does not match. Double-check the text message and try again.';
     case 'auth/code-expired':
-    case 'auth/session-expired':
       return 'That verification code expired. Tap "Resend code" to get a new one.';
+    case 'auth/session-expired':
+      return 'That sign-in session expired. Please request a fresh 6-digit code.';
     case 'auth/captcha-check-failed':
       return 'Security verification failed. Refresh the page and try sending the code again.';
     case 'auth/quota-exceeded':
@@ -151,8 +152,36 @@ function formatAuthError(err: unknown, fallback: string): string {
       return 'Too many attempts. Please wait a minute and try again.';
     case 'auth/popup-closed-by-user':
       return 'Google Sign-In was cancelled.';
-    default:
-      return err instanceof Error ? err.message : fallback;
+    case 'auth/blocking-function-error-response': {
+      const raw = err instanceof Error ? err.message : '';
+      const lower = raw.toLowerCase();
+      if (lower.includes('invite-only') || lower.includes('permission-denied')) {
+        return 'KinCare is invite-only for family members. Ask a family admin to approve or invite your email or phone number first.';
+      }
+      if (!raw || raw.includes('<html') || raw.includes('<!DOCTYPE') || raw.includes('403 Forbidden')) {
+        return 'Sign-up could not be verified right now. Please try again in a moment or ask a family admin for help.';
+      }
+      return raw.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?$/i, '').trim() || fallback;
+    }
+    case 'auth/internal-error': {
+      const raw = err instanceof Error ? err.message : '';
+      if (raw.toLowerCase().includes('invite-only')) {
+        return 'KinCare is invite-only for family members. Ask a family admin to approve or invite your email or phone number first.';
+      }
+      return 'Sign-up verification is temporarily unavailable. Please try again shortly or ask a family admin for help.';
+    }
+    default: {
+      const raw = err instanceof Error ? err.message : '';
+      if (
+        !raw ||
+        raw.includes('<html') ||
+        raw.includes('<!DOCTYPE') ||
+        raw.includes('HTTP Cloud Function returned an error')
+      ) {
+        return fallback;
+      }
+      return raw;
+    }
   }
 }
 
@@ -1025,13 +1054,20 @@ export default function App() {
     clearAuthMessages();
     try {
       clearRecaptcha();
-      const container = document.getElementById('kincare-recaptcha-container');
-      if (!container) {
+      const host = document.getElementById('kincare-recaptcha-container');
+      if (!host) {
         setAuthError('Security check is still loading. Please try again.');
         return false;
       }
-      const verifier = new RecaptchaVerifier(auth, 'kincare-recaptcha-container', {
+      // Mount each RecaptchaVerifier on a fresh child element so Google's
+      // grecaptcha widget state can never collide across retries or resends.
+      const mountEl = document.createElement('div');
+      host.appendChild(mountEl);
+      const verifier = new RecaptchaVerifier(auth, mountEl, {
         size: 'invisible',
+        'expired-callback': () => {
+          clearRecaptcha();
+        },
       });
       recaptchaRef.current = verifier;
       const result = await signInWithPhoneNumber(auth, e164, verifier);
