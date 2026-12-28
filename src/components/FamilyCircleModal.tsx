@@ -1,24 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  linkWithPhoneNumber,
-  RecaptchaVerifier,
-  unlink,
-  type ConfirmationResult,
-} from 'firebase/auth';
-import {
-  CheckCircle2,
-  Lock,
-  MailPlus,
-  MessageSquare,
-  RotateCcw,
-  Shield,
-  ShieldCheck,
-  Smartphone,
-  Trash2,
-  UserCheck,
-  Users,
-  X,
-} from 'lucide-react';
+import React, { useState } from 'react';
+import { Lock, MailPlus, MessageSquare, RotateCcw, Shield, ShieldCheck, Trash2, UserCheck, Users, X } from 'lucide-react';
 import {
   collection,
   deleteDoc,
@@ -28,7 +9,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { getApprovedEntryId, type ApprovedFamilyEntry } from '../lib/allowlist';
 import { resetCircleData } from '../lib/sampleData';
 import {
@@ -53,43 +34,6 @@ interface FamilyCircleModalProps {
   invites: CircleInvite[];
   isAppOwner?: boolean;
   approvedFamily?: ApprovedFamilyEntry[];
-  currentUserPhone?: string | null;
-  hasEmailProvider?: boolean;
-  onPhoneLinked?: (phoneE164: string | null) => Promise<void> | void;
-}
-
-function formatLinkPhoneError(err: unknown, fallback: string): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code)
-      : '';
-  switch (code) {
-    case 'auth/credential-already-in-use':
-    case 'auth/account-exists-with-different-credential':
-      return 'That phone number is already linked to another KinCare account.';
-    case 'auth/provider-already-linked':
-      return 'A phone number is already linked to this account. Unlink it first to switch numbers.';
-    case 'auth/invalid-phone-number':
-      return 'Enter a valid US mobile number (10 digits, e.g. 714-555-1234).';
-    case 'auth/invalid-verification-code':
-      return 'That 6-digit code does not match. Double-check the text message and try again.';
-    case 'auth/code-expired':
-      return 'That verification code expired. Tap "Resend code" to get a new one.';
-    case 'auth/session-expired':
-      return 'That verification session expired. Please request a fresh 6-digit code.';
-    case 'auth/requires-recent-login':
-      return 'For security, sign out and sign back in, then link your phone number.';
-    case 'auth/captcha-check-failed':
-      return 'Security verification failed. Refresh the page and try again.';
-    case 'auth/quota-exceeded':
-      return 'Too many text codes requested recently. Please wait a bit and try again.';
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a minute and try again.';
-    default: {
-      const msg = err instanceof Error ? err.message : '';
-      return msg && !msg.includes('<html') ? msg : fallback;
-    }
-  }
 }
 
 export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
@@ -103,9 +47,6 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
   invites,
   isAppOwner = false,
   approvedFamily = [],
-  currentUserPhone = null,
-  hasEmailProvider = false,
-  onPhoneLinked,
 }) => {
   const [inviteMethod, setInviteMethod] = useState<'email' | 'phone'>('email');
   const [inviteEmail, setInviteEmail] = useState('');
@@ -116,50 +57,10 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
   const [approveValue, setApproveValue] = useState('');
   const [approveNote, setApproveNote] = useState('');
   const [approving, setApproving] = useState(false);
-  const [linkPhoneInput, setLinkPhoneInput] = useState('');
-  const [linkCodeInput, setLinkCodeInput] = useState('');
-  const [linkCodeSentTo, setLinkCodeSentTo] = useState<string | null>(null);
-  const [sendingLinkCode, setSendingLinkCode] = useState(false);
-  const [verifyingLinkCode, setVerifyingLinkCode] = useState(false);
-  const [unlinkingPhone, setUnlinkingPhone] = useState(false);
-  const [linkError, setLinkError] = useState<string | null>(null);
-  const [linkSuccess, setLinkSuccess] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-
-  const linkRecaptchaHostRef = useRef<HTMLDivElement | null>(null);
-  const linkRecaptchaRef = useRef<RecaptchaVerifier | null>(null);
-  const linkConfirmationRef = useRef<ConfirmationResult | null>(null);
-
-  const clearLinkRecaptcha = useCallback(() => {
-    if (linkRecaptchaRef.current) {
-      try {
-        linkRecaptchaRef.current.clear();
-      } catch {
-        // ignore if already unmounted
-      }
-      linkRecaptchaRef.current = null;
-    }
-    if (linkRecaptchaHostRef.current) {
-      linkRecaptchaHostRef.current.replaceChildren();
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!open) {
-      clearLinkRecaptcha();
-      linkConfirmationRef.current = null;
-      setLinkCodeSentTo(null);
-      setLinkCodeInput('');
-      setLinkError(null);
-      setLinkSuccess(null);
-    }
-    return () => {
-      clearLinkRecaptcha();
-    };
-  }, [open, clearLinkRecaptcha]);
 
   if (!open) return null;
 
@@ -355,118 +256,6 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not revoke invitation.');
       handleFirestoreError(err, OperationType.UPDATE, `invites/${inviteId}`);
-    }
-  };
-
-  const handleSendLinkCode = async (rawPhone: string) => {
-    setLinkError(null);
-    setLinkSuccess(null);
-    const e164 = normalizePhoneToE164(rawPhone);
-    if (!e164) {
-      setLinkError('Enter a valid US mobile number (10 digits, e.g. 714-555-1234).');
-      return;
-    }
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
-      setLinkError('Please sign in again before linking a phone number.');
-      return;
-    }
-    const host = linkRecaptchaHostRef.current;
-    if (!host) {
-      setLinkError('Security check is still loading. Please try again.');
-      return;
-    }
-
-    setSendingLinkCode(true);
-    try {
-      clearLinkRecaptcha();
-      const mountEl = document.createElement('div');
-      host.appendChild(mountEl);
-      const verifier = new RecaptchaVerifier(auth, mountEl, {
-        size: 'invisible',
-        'expired-callback': () => {
-          clearLinkRecaptcha();
-        },
-      });
-      linkRecaptchaRef.current = verifier;
-      const result = await linkWithPhoneNumber(currentUser, e164, verifier);
-      linkConfirmationRef.current = result;
-      setLinkCodeSentTo(e164);
-      setLinkCodeInput('');
-      setLinkSuccess(`We texted a 6-digit code to ${formatPhoneDisplay(e164)}.`);
-    } catch (err) {
-      clearLinkRecaptcha();
-      linkConfirmationRef.current = null;
-      setLinkError(formatLinkPhoneError(err, 'Could not send verification text message.'));
-    } finally {
-      setSendingLinkCode(false);
-    }
-  };
-
-  const handleVerifyLinkCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLinkError(null);
-    setLinkSuccess(null);
-    const cleanCode = linkCodeInput.replace(/\D/g, '');
-    if (cleanCode.length !== 6) {
-      setLinkError('Enter the 6-digit code from your text message.');
-      return;
-    }
-    const confirmation = linkConfirmationRef.current;
-    if (!confirmation) {
-      setLinkCodeSentTo(null);
-      setLinkError('That verification session expired. Please request a fresh 6-digit code.');
-      return;
-    }
-
-    setVerifyingLinkCode(true);
-    try {
-      const cred = await confirmation.confirm(cleanCode);
-      const linkedE164 =
-        normalizePhoneToE164(cred.user.phoneNumber || linkCodeSentTo || '') || linkCodeSentTo;
-      linkConfirmationRef.current = null;
-      setLinkCodeSentTo(null);
-      setLinkCodeInput('');
-      setLinkPhoneInput('');
-      clearLinkRecaptcha();
-      if (onPhoneLinked) {
-        await onPhoneLinked(linkedE164);
-      }
-      setLinkSuccess(
-        `Linked ${formatPhoneDisplay(linkedE164 || '')} to your account. You can now sign in with SMS Code and land in this exact same account.`
-      );
-    } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-      if (code === 'auth/code-expired' || code === 'auth/session-expired') {
-        linkConfirmationRef.current = null;
-        clearLinkRecaptcha();
-      }
-      setLinkError(formatLinkPhoneError(err, 'Could not verify that code. Try again or resend.'));
-    } finally {
-      setVerifyingLinkCode(false);
-    }
-  };
-
-  const handleUnlinkPhone = async () => {
-    if (!hasEmailProvider || unlinkingPhone) return;
-    const currentUser = auth.currentUser;
-    if (!currentUser) return;
-    setLinkError(null);
-    setLinkSuccess(null);
-    setUnlinkingPhone(true);
-    try {
-      await unlink(currentUser, 'phone');
-      if (onPhoneLinked) {
-        await onPhoneLinked(null);
-      }
-      setLinkSuccess('Phone number unlinked. You can still sign in with your email or Google account.');
-    } catch (err) {
-      setLinkError(formatLinkPhoneError(err, 'Could not unlink phone number.'));
-    } finally {
-      setUnlinkingPhone(false);
     }
   };
 
@@ -717,134 +506,6 @@ export const FamilyCircleModal: React.FC<FamilyCircleModalProps> = ({
             </div>
           </div>
         )}
-
-        <div className="space-y-3 border-t border-slate-200 pt-5">
-          <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-teal-700" />
-              My Sign-In Phone Number
-            </h3>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Link a US mobile number to this exact account so you can sign in with either your
-              email/Google account or <strong className="font-medium text-slate-800">SMS Code</strong>.
-            </p>
-          </div>
-
-          {linkError && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-              {linkError}
-            </div>
-          )}
-          {linkSuccess && (
-            <div className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs text-teal-900">
-              {linkSuccess}
-            </div>
-          )}
-
-          {currentUserPhone ? (
-            <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900 truncate">
-                    {formatPhoneDisplay(currentUserPhone)}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    Linked to your account for SMS Code sign-in
-                  </p>
-                </div>
-              </div>
-              {hasEmailProvider && (
-                <button
-                  type="button"
-                  disabled={unlinkingPhone}
-                  onClick={handleUnlinkPhone}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-60 min-h-[36px]"
-                >
-                  {unlinkingPhone ? 'Removing...' : 'Unlink'}
-                </button>
-              )}
-            </div>
-          ) : linkCodeSentTo ? (
-            <form onSubmit={handleVerifyLinkCode} className="space-y-2.5">
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  required
-                  value={linkCodeInput}
-                  onChange={(e) => setLinkCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="6-digit code"
-                  aria-label="6-digit verification code to link phone"
-                  className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-center sm:text-left text-sm font-semibold tracking-[0.25em] text-slate-900 focus:border-teal-600 focus:outline-none min-h-[42px]"
-                />
-                <button
-                  type="submit"
-                  disabled={verifyingLinkCode || linkCodeInput.length !== 6}
-                  className="rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 whitespace-nowrap min-h-[42px]"
-                >
-                  {verifyingLinkCode ? 'Linking...' : 'Verify & Link'}
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <button
-                  type="button"
-                  disabled={sendingLinkCode || verifyingLinkCode}
-                  onClick={() => handleSendLinkCode(linkCodeSentTo)}
-                  className="font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-2 disabled:opacity-60"
-                >
-                  {sendingLinkCode ? 'Resending...' : 'Resend code'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearLinkRecaptcha();
-                    linkConfirmationRef.current = null;
-                    setLinkCodeSentTo(null);
-                    setLinkCodeInput('');
-                    setLinkError(null);
-                    setLinkSuccess(null);
-                  }}
-                  className="font-medium text-slate-600 hover:text-slate-900"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSendLinkCode(linkPhoneInput);
-              }}
-              className="flex flex-col sm:flex-row gap-2"
-            >
-              <input
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                required
-                maxLength={FIELD_LIMITS.phoneNumber}
-                value={linkPhoneInput}
-                onChange={(e) => setLinkPhoneInput(e.target.value)}
-                placeholder="(714) 555-1234"
-                aria-label="Mobile phone number to link to your account"
-                className="w-full min-w-0 sm:flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none min-h-[42px]"
-              />
-              <button
-                type="submit"
-                disabled={sendingLinkCode}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap min-h-[42px]"
-              >
-                <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                {sendingLinkCode ? 'Sending...' : 'Send Code & Link'}
-              </button>
-            </form>
-          )}
-          <div ref={linkRecaptchaHostRef} />
-        </div>
 
         {isAppOwner && (
           <div className="space-y-3 border-t border-slate-200 pt-5">

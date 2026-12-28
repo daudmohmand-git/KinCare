@@ -547,6 +547,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               <span className="font-semibold">{emailLinkSentTo}</span>. Check
                               spam/junk if you don&apos;t see it within a minute.
                             </p>
+                            <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 text-[11px] leading-relaxed mt-1.5">
+                              KinCare is invite-only for family members. Ask a family admin to
+                              approve or invite your email or phone number first.
+                            </p>
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-3 pl-7">
@@ -613,6 +617,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         We&apos;ll email a one-time sign-in link. On iPhone Home Screen apps,
                         use <span className="font-medium text-slate-800">Password</span> for
                         one-tap Face ID sign-in, or copy and paste the link right back here.
+                      </p>
+                      <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-relaxed">
+                        KinCare is invite-only for family members. Ask a family admin to approve or
+                        invite your email or phone number first.
                       </p>
                       <div className="flex flex-col sm:flex-row gap-2.5">
                         <input

@@ -19,7 +19,6 @@ import {
 import {
   collection,
   deleteDoc,
-  deleteField,
   doc,
   getDoc,
   limit,
@@ -27,7 +26,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -43,6 +41,7 @@ import {
   ShieldAlert,
   Stethoscope,
   Type,
+  UserCircle2,
   Users,
   X,
 } from 'lucide-react';
@@ -87,6 +86,7 @@ import { AppointmentsView } from './components/AppointmentsView';
 import { DoctorsView } from './components/DoctorsView';
 import { EmergencyCardView } from './components/EmergencyCardView';
 import { FamilyCircleModal } from './components/FamilyCircleModal';
+import { ProfileModal } from './components/ProfileModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { useAppointmentReminders } from './hooks/useAppointmentReminders';
 import { seedSampleCircleData } from './lib/sampleData';
@@ -191,6 +191,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [linkedPhone, setLinkedPhone] = useState<string | null>(null);
+  const [displayNameOverride, setDisplayNameOverride] = useState<string | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [passwordSubmitting, setPasswordSubmitting] = useState(false);
@@ -247,6 +248,7 @@ export default function App() {
   } | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [familyModalOpen, setFamilyModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
   const [scannedPrefill, setScannedPrefill] = useState<ScannedBottleResult | null>(null);
@@ -370,6 +372,7 @@ export default function App() {
       const isVerified = Boolean(nextUser?.emailVerified || nextUser?.phoneNumber);
       setUser(nextUser);
       setLinkedPhone(nextUser?.phoneNumber || null);
+      setDisplayNameOverride(nextUser?.displayName || null);
       setEmailVerified(isVerified);
       setAuthReady(true);
 
@@ -1287,9 +1290,10 @@ export default function App() {
   const isAdmin = currentRole === 'admin';
   const canEdit = currentRole === 'admin' || currentRole === 'caregiver';
   const currentDisplayName =
+    displayNameOverride ||
     user.displayName ||
     user.email?.split('@')[0] ||
-    formatPhoneDisplay(user.phoneNumber || '') ||
+    formatPhoneDisplay(linkedPhone || user.phoneNumber || '') ||
     'Family Caregiver';
   const isCircleEmpty =
     loadedFlags.meds &&
@@ -1480,6 +1484,22 @@ export default function App() {
 
             {/* Menu Links */}
             <div className="p-2 space-y-1">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setProfileModalOpen(true);
+                }}
+                className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors min-h-[44px]"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <UserCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
+                  <span className="truncate">{currentDisplayName}</span>
+                </span>
+                <span className="text-xs text-slate-500 shrink-0">My Profile</span>
+              </button>
+
               <button
                 type="button"
                 role="menuitem"
@@ -1899,33 +1919,21 @@ export default function App() {
           invites={circleInvites}
           isAppOwner={isAppOwner}
           approvedFamily={approvedFamilyList}
-          currentUserPhone={linkedPhone}
-          hasEmailProvider={Boolean(user.email)}
-          onPhoneLinked={async (phoneE164) => {
-            setLinkedPhone(phoneE164);
-            try {
-              const privateRef = doc(db, 'users', user.uid, 'private', 'info');
-              const privateSnap = await getDoc(privateRef);
-              if (privateSnap.exists()) {
-                await updateDoc(privateRef, {
-                  phoneNumber: phoneE164 ? phoneE164 : deleteField(),
-                  updatedAt: serverTimestamp(),
-                });
-              } else if (phoneE164 || user.email) {
-                const payload: Record<string, unknown> = {
-                  uid: user.uid,
-                  updatedAt: serverTimestamp(),
-                };
-                if (user.email) payload.email = trimTo(user.email.toLowerCase(), FIELD_LIMITS.email);
-                if (phoneE164) payload.phoneNumber = phoneE164;
-                await setDoc(privateRef, payload);
-              }
-            } catch (err) {
-              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/private/info`);
-            }
-          }}
         />
       )}
+
+      {/* Personal Profile & Sign-In Credentials Modal */}
+      <ProfileModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        user={user}
+        displayName={currentDisplayName}
+        linkedPhone={linkedPhone}
+        circleId={circle?.id || null}
+        circleRole={currentRole}
+        onPhoneChanged={setLinkedPhone}
+        onDisplayNameChanged={setDisplayNameOverride}
+      />
 
       {/* Confirm Sign Out Modal */}
       {confirmSignOutOpen && (
